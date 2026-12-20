@@ -183,6 +183,7 @@ test('retention config: invalid limits fall back, minimum is 1, boundary exact',
   assert.equal(createStore({ retainLimit: NaN }).retainLimit, DEFAULT_RETAIN_LIMIT);
   assert.equal(createStore({ retainLimit: Infinity }).retainLimit, DEFAULT_RETAIN_LIMIT);
   assert.equal(createStore({ retainLimit: -Infinity }).retainLimit, DEFAULT_RETAIN_LIMIT);
+  assert.equal(createStore({ retainLimit: null }).retainLimit, DEFAULT_RETAIN_LIMIT);
   assert.equal(createStore({ retainLimit: 0 }).retainLimit, 1);
   assert.equal(createStore({ retainLimit: 1 }).retainLimit, 1);
 

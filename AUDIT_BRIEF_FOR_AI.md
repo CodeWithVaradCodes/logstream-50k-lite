@@ -74,16 +74,16 @@ All five are real captures of the app running from the local static server (Chro
 | File | Size / lines | Role |
 |---|---|---|
 | `core.js` | 11,087 B / 306 | DOM-free logic: store with retention, pool window math, scroll-intent state machine, query compiler, highlighter, match reconciliation. No DOM, no timers, no storage. |
-| `app.js` | 10,892 B / 328 | DOM wiring only: 60-slot pool + per-slot cache, rAF frame loop, stream flush, bounded pause buffer, controls. |
+| `app.js` | 10,947 B / 328 | DOM wiring only: 60-slot pool + per-slot cache, rAF frame loop, stream flush, bounded pause buffer, controls. |
 | `stream.js` | 2,021 B / 54 | Generator adapter: `startStream(onLog) -> stop()`, seeded stub generator, injectable scheduler/generator. |
-| `test.mjs` | 17,573 B / 401 | Entire suite with `node:assert`; PASS/FAIL lines; `process.exitCode = 1` on failure. |
-| `index.html` | 4,093 B / 91 | Shell: header with Live Tail badge, three stat cards, grouped toolbar, `#log-viewport` > `#log-spacer`, module script, `data:` favicon. |
+| `test.mjs` | 17,659 B / 402 | Entire suite with `node:assert`; PASS/FAIL lines; `process.exitCode = 1` on failure. |
+| `index.html` | 4,096 B / 91 | Shell: header with Live Tail badge, three stat cards, grouped toolbar, `#log-viewport` > `#log-spacer`, module script, `data:` favicon. |
 | `style.css` | 8,385 B / 358 | Dark terminal theme; scroller 1060px capped, `contain: strict`, `overflow-anchor: none`, `scroll-behavior: auto`. |
-| `README.md` | 9,352 B / 119 | Docs: architecture, virtualization Q&A, retention, controls, tests, screenshots, live link. Verbatim in the appendix. |
+| `README.md` | 9,359 B / 119 | Docs: architecture, virtualization Q&A, retention, controls, tests, screenshots, live link. Verbatim in the appendix. |
 | `package.json` | 144 B / 9 | Only `"type": "module"` (so `core.js` is ESM in Node) and a `test` script. No dependencies. |
 | `.nojekyll` | 0 B | GitHub Pages serves files as-is. |
 | `.gitignore` | 4 lines | `node_modules/`, `.vercel`, `.env*`, `.DS_Store`. |
-| `screenshots/` | 4 PNGs, 748×558 | UI states listed in section 4. |
+| `screenshots/` | 5 PNGs, 748×558 | UI states listed in section 4. |
 | `AUDIT_BRIEF_FOR_AI.md` | this file | The brief. |
 | `VERIFICATION.md` | record | Final tested commit hash, full test output, screenshot hashes, browser check results. |
 
@@ -272,7 +272,7 @@ What each asserts:
 5. **incremental equality (regex)** - the same, with query `(timeout|failed) #\d+` and regex on.
 6. **retention** - with `retainLimit: 100` and 1,000 logs: `total` 1000, `retained` 100, `dropped` 900, `rawIndexAt(0)` 900 (absolute), `entryAt` matches the retained log, view/matches equal a from-scratch computation, and further appends keep the bound.
 7. **row cache invalidation** - a slot's cached `(pos, generation)` must be invalidated by eviction: after a trim, the generation changes and the log at the cached position is a different one; appends without eviction and level/query changes are also covered.
-8. **retention config** - `NaN`, `Infinity` and `-Infinity` fall back to `DEFAULT_RETAIN_LIMIT` (never silently disabling retention); `0` clamps to 1; `retainLimit: 1` keeps one log; a batch larger than the limit keeps the newest; exactly at the boundary nothing is evicted and the next append evicts one.
+8. **retention config** - `NaN`, `Infinity`, `-Infinity` and `null` fall back to `DEFAULT_RETAIN_LIMIT` (never silently disabling retention); `0` clamps to 1; `retainLimit: 1` keeps one log; a batch larger than the limit keeps the newest; exactly at the boundary nothing is evicted and the next append evicts one.
 9. **match selection across eviction** - a selection is preserved by absolute raw index (reconciled to its new VIEW position) and resets to `-1` when the selected record itself is evicted.
 10. **nextMatch** - wraps forward (4->0) and backward (0->4), `-1` means no selection (forward->first, backward->last), empty list -> `-1`.
 11. **scroll intent** - starts pinned; a scroll 1px from the programmatic top does not unpin; a far scroll unpins; within 4px of the bottom re-pins; `onUserIntent` unpins immediately; `pin()` re-attaches and ignores the marker.
@@ -298,7 +298,7 @@ Some were caught by reasoning before shipping; two by failing checks during the 
 | 9 | Jump to Latest stayed visible at the bottom after jumping to the last match | The last match clamps `scrollTop` to max, `markProgrammatic` recorded that same offset, and the button's own `onScroll` evaluation was swallowed by the 2px ignore rule | `pin()` re-attaches to the tail and clears the marker; the button hides unconditionally | Browser regression in this audit |
 | 10 | `retainLimit: Infinity`/`NaN` silently disabled retention | The old `Number.isFinite` check mapped non-finite values to `Infinity` | `normalizeRetainLimit` falls back to `DEFAULT_RETAIN_LIMIT`, floors finite values, minimum 1 | Review finding in this audit |
 
-Look-alike areas worth probing: slot reuse after the filtered view shrinks then grows; `matches` vs `view` consistency after `setLevels` followed by appends; pinned state when user intent and a programmatic write happen in one frame; search while paused (buffered logs are not in the store yet, so counts exclude them until resume); regex anchors/unicode; overlapping matches (non-overlapping by design); very long messages (CSS ellipsis only); scrollbar `pointerdown` detection with overlay scrollbars (offsetWidth == clientWidth -> detection never fires; wheel/keyboard still unpin); fractional `scrollTop` at non-100% zoom; retention boundary (`logs.length === limit`, batch larger than the limit, `retainLimit: 1`).
+Look-alike areas worth probing: slot reuse after the filtered view shrinks then grows; `matches` vs `view` consistency after `setLevels` followed by appends; pinned state when user intent and a programmatic write happen in one frame; search while paused (buffered logs are not in the store yet, so counts exclude them until resume); regex anchors/unicode; overlapping matches (non-overlapping by design); very long messages (CSS ellipsis only); scrollbar `pointerdown` detection with overlay scrollbars (offsetWidth == clientWidth -> detection never fires; wheel/keyboard still unpin); fractional `scrollTop` at non-100% zoom.
 
 ## 11. Intentional deviations and judgment calls (decisions, not bugs)
 
@@ -462,7 +462,7 @@ Level checkboxes (INFO/WARN/ERROR/DEBUG) · search with live `current / total` c
 
 ## Tests
 
-`node test.mjs` runs 15 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, row-cache invalidation when retention evicts, retention-limit validation (`NaN`/`Infinity`/boundary), match re-anchoring across eviction, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
+`node test.mjs` runs 15 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, row-cache invalidation when retention evicts, retention-limit validation (`NaN`/`Infinity`/`null`/boundary), match re-anchoring across eviction, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
 
 ## Notes
 
