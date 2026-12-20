@@ -1,6 +1,6 @@
 # LogStream 50K (Lite)
 
-A virtualized log terminal that streams logs forever while keeping **at most 60 `.log-row` nodes in the DOM at all times** - regardless of log volume, scroll position or browser zoom.
+A virtualized log terminal for an endless log stream, keeping **at most 60 `.log-row` nodes in the DOM at all times** - regardless of log volume, scroll position or browser zoom - and a bounded in-memory history.
 
 **Live demo:** <https://codewithvaradcodes.github.io/logstream-50k-lite/>
 
@@ -54,6 +54,14 @@ Vanilla HTML/CSS/JS (ES2020+). No frameworks, no libraries, no CDN, no build ste
   end   = min(total, start + 60);
   ```
 
+## Memory & retention
+
+The DOM is capped at 60 rows and the in-memory history is capped too: the store keeps the newest 250,000 logs (`DEFAULT_RETAIN_LIMIT` in `core.js`) and drops the oldest once the limit is exceeded, so an indefinitely running session cannot grow without bound. Raw indices stay absolute across eviction, and the view/matches are rebuilt once per trim (a rare event).
+
+- `Total` = every log received, `Retained` = logs still in memory, `Filtered` = retained logs passing the level filter.
+- The paused-stream buffer uses the same bound (`store.retainLimit`), so a long pause cannot grow without limit either.
+- `?retain=N` overrides the limit (used by the browser retention check, e.g. `?retain=100`).
+
 ## Q&A
 
 ### Why is a fixed pool of 60 rows safe - even when the browser is zoomed out?
@@ -98,10 +106,10 @@ Level checkboxes (INFO/WARN/ERROR/DEBUG) · search with live `current / total` c
 
 ## Tests
 
-`test.mjs` covers the seven required assertions - 60-row cap and full visible coverage at vh 300/800/1060, view-position scroll math for the 4th match, incremental vs. rebuild equality, wrap-around in both directions, scroll-intent pin/unpin/re-pin, safe highlighting for zero-length regex and HTML text, and a 50k search under 20ms - plus one extra test for the stream adapter's shape and `stop()`.
+`node test.mjs` runs 12 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
 
 ## Notes
 
-- The stub generator feeds 50,000 initial logs at boot, then streams 25 logs/second (40ms) through the same adapter the real `generator.js` will use.
+- The stub generator feeds 50,000 initial logs at boot, then streams 25 logs/second (40ms) through the same adapter the real `generator.js` will use. The real generator was not provided in this workspace; connecting it is pending and needs only `options.generator` (or swapping `createStubGenerator`).
 - `#log-viewport` is 1060px tall, dropping to 520px below 720px width; never sized from `vh`.
 - `onUserIntent()` clears the programmatic marker (a later bottom write must be able to re-pin).

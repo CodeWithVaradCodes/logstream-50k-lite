@@ -22,13 +22,17 @@ const regexError = byId('regex-error');
 const pauseButton = byId('pause-resume');
 const jumpButton = byId('jump-to-latest');
 const statTotal = byId('stat-total');
+const statRetained = byId('stat-retained');
 const statFiltered = byId('stat-filtered');
 const statNodes = byId('stat-nodes');
 
 const LEVEL_NAMES = ['INFO', 'WARN', 'ERROR', 'DEBUG'];
 const levelBoxes = LEVEL_NAMES.map((level) => [level, byId(`level-${level}`)]);
 
-const store = createStore();
+// Optional ?retain=N caps in-memory history (used by the retention checks).
+const retainParam = Number(new URLSearchParams(window.location.search).get('retain'));
+const store = createStore(Number.isFinite(retainParam) && retainParam > 0 ? { retainLimit: retainParam } : undefined);
+const pendingLimit = store.retainLimit; // paused logs buffer under the same bound
 const intent = createScrollIntent();
 const pool = []; // .log-row nodes, never more than POOL
 const slotState = []; // per-slot cache: { pos, version, visible, parts }
@@ -156,6 +160,7 @@ function renderPool() {
 function updateCounts() {
   matchCountEl.textContent = `${currentMatch >= 0 ? currentMatch + 1 : 0} / ${store.matchCount}`;
   statTotal.textContent = String(store.total);
+  statRetained.textContent = String(store.retained);
   statFiltered.textContent = String(store.viewLength);
   statNodes.textContent = String(document.querySelectorAll('.log-row').length);
   prevButton.disabled = store.matchCount === 0;
@@ -300,6 +305,8 @@ for (let i = 0; i < INITIAL_LOGS; i += 1) pending.push(generator());
 
 startStream((log) => {
   pending.push(log);
+  // Same retention bound as the store: a long pause cannot grow without limit.
+  if (pending.length > pendingLimit) pending.splice(0, pending.length - pendingLimit);
   if (!paused) scheduleFrame();
 }, { intervalMs: STREAM_INTERVAL_MS });
 

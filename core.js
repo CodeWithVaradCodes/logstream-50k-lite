@@ -6,6 +6,7 @@ export const POOL = 60; // hard cap of rendered rows
 export const ROW = 20; // row height in px
 export const OVERSCAN = 3;
 export const LEVELS = ['INFO', 'WARN', 'ERROR', 'DEBUG'];
+export const DEFAULT_RETAIN_LIMIT = 250000; // max logs kept in memory (~a few hours at 25/s)
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
@@ -38,11 +39,16 @@ export function compileQuery(query, regex = false) {
 
 // The store owns raw logs, the level-filtered view and the query matches.
 // `view` is null while all four levels are active (identity mapping); otherwise
-// it is an array of raw indices. `matches` always holds VIEW positions.
-// Appends update both structures incrementally; only setLevels/setQuery rebuild.
-export function createStore() {
+// it is an array of raw indices (absolute: retained index + dropped). `matches`
+// always holds VIEW positions. Appends update both structures incrementally;
+// only setLevels/setQuery/trim rebuild. Retention drops the oldest logs once
+// the limit is exceeded, so memory stays bounded while `total` keeps counting.
+export function createStore({ retainLimit = DEFAULT_RETAIN_LIMIT } = {}) {
+  const limit = Number.isFinite(retainLimit) ? Math.max(1, Math.floor(retainLimit)) : Infinity;
   const logs = [];
   const lowerMsgs = []; // pre-lowered messages: plain-text search without per-search allocations
+  let dropped = 0; // logs evicted from the front by the retention limit
+  let received = 0; // every log ever appended
   let levels = new Set(LEVELS);
   let view = null;
   let matches = [];
@@ -61,7 +67,7 @@ export function createStore() {
         }
       } else {
         for (let pos = 0; pos < view.length; pos += 1) {
-          if (lowerMsgs[view[pos]].includes(needle)) matches.push(pos);
+          if (lowerMsgs[view[pos] - dropped].includes(needle)) matches.push(pos);
         }
       }
       return;
@@ -72,8 +78,19 @@ export function createStore() {
       }
     } else {
       for (let pos = 0; pos < view.length; pos += 1) {
-        if (query.test(logs[view[pos]].msg)) matches.push(pos);
+        if (query.test(logs[view[pos] - dropped].msg)) matches.push(pos);
       }
+    }
+  }
+
+  function rebuildView() {
+    if (isIdentity(levels)) {
+      view = null;
+      return;
+    }
+    view = [];
+    for (let i = 0; i < logs.length; i += 1) {
+      if (levels.has(logs[i].level)) view.push(dropped + i);
     }
   }
 
@@ -87,30 +104,38 @@ export function createStore() {
         msg: item.msg == null ? '' : String(item.msg),
       };
       const raw = logs.length;
+      const abs = dropped + raw;
       logs.push(log);
       lowerMsgs.push(log.msg.toLowerCase());
+      received += 1;
 
       let pos = -1;
       if (view === null) {
         pos = raw;
       } else if (levels.has(log.level)) {
-        view.push(raw);
+        view.push(abs);
         pos = view.length - 1;
       }
       if (pos >= 0 && !query.empty && query.test(log.msg)) matches.push(pos);
     }
+    trim();
+  }
+
+  // Evict the oldest logs past the retention limit, then rebuild the derived
+  // structures once (rare: only every `limit - previous` appends).
+  function trim() {
+    const excess = logs.length - limit;
+    if (!(excess > 0)) return;
+    logs.splice(0, excess);
+    lowerMsgs.splice(0, excess);
+    dropped += excess;
+    rebuildView();
+    rebuildMatches();
   }
 
   function setLevels(next) {
     levels = new Set(next || []);
-    if (isIdentity(levels)) {
-      view = null;
-    } else {
-      view = [];
-      for (let raw = 0; raw < logs.length; raw += 1) {
-        if (levels.has(logs[raw].level)) view.push(raw);
-      }
-    }
+    rebuildView();
     rebuildMatches();
   }
 
@@ -121,13 +146,15 @@ export function createStore() {
 
   function rawIndexAt(viewPos) {
     if (!Number.isInteger(viewPos) || viewPos < 0) return undefined;
-    if (view === null) return viewPos < logs.length ? viewPos : undefined;
+    if (view === null) return viewPos < logs.length ? dropped + viewPos : undefined;
     return viewPos < view.length ? view[viewPos] : undefined;
   }
 
   function entryAt(viewPos) {
-    const raw = rawIndexAt(viewPos);
-    return raw === undefined ? undefined : logs[raw];
+    const abs = rawIndexAt(viewPos);
+    if (abs === undefined) return undefined;
+    const index = abs - dropped;
+    return index >= 0 && index < logs.length ? logs[index] : undefined;
   }
 
   return {
@@ -136,7 +163,10 @@ export function createStore() {
     setQuery,
     rawIndexAt,
     entryAt,
-    get total() { return logs.length; },
+    get total() { return received; },
+    get retained() { return logs.length; },
+    get dropped() { return dropped; },
+    get retainLimit() { return limit; },
     get viewLength() { return view === null ? logs.length : view.length; },
     get view() { return view; }, // read-only: null means identity
     get matches() { return matches; }, // read-only: VIEW positions

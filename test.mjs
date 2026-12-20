@@ -23,6 +23,19 @@ function makeLogs(count, msgFor = (i) => `event ${i}`) {
   return logs;
 }
 
+// 0 -----------------------------------------------------------------------
+test('boot: 50k initial load stays under 250ms', () => {
+  const started = performance.now();
+  const logs = makeLogs(50000);
+  const store = createStore();
+  store.append(logs);
+  const loadMs = performance.now() - started;
+  console.log(`      50k load: ${loadMs.toFixed(1)}ms`);
+  assert.equal(store.total, 50000);
+  assert.equal(store.retained, 50000);
+  assert.ok(loadMs < 250, `50k load took ${loadMs.toFixed(1)}ms`);
+});
+
 // 1 -----------------------------------------------------------------------
 test('poolRange: <= 60 rows and every visible row covered', () => {
   const TOTAL = 50000;
@@ -86,6 +99,56 @@ test('incremental append equals full rebuild (1,500 logs, filter + query)', () =
   assert.equal(store.matchCount, expectedMatches.length);
 });
 
+// 3b ----------------------------------------------------------------------
+test('incremental append with a REGEX query equals full rebuild', () => {
+  const store = createStore();
+  store.setLevels(new Set(['ERROR', 'WARN']));
+  store.setQuery('(timeout|failed) #\\d+', { regex: true });
+
+  const logs = makeLogs(1200, (i) => (
+    i % 5 === 0 ? `Request timeout #${i}` : i % 7 === 0 ? `Request failed #${i}` : `Request ok #${i}`
+  ));
+  for (const log of logs) store.append([log]);
+
+  const re = /(timeout|failed) #\d+/i;
+  const expectedView = [];
+  logs.forEach((log, raw) => { if (log.level === 'ERROR' || log.level === 'WARN') expectedView.push(raw); });
+  const expectedMatches = [];
+  expectedView.forEach((raw, pos) => { if (re.test(logs[raw].msg)) expectedMatches.push(pos); });
+
+  assert.deepEqual(store.view, expectedView);
+  assert.deepEqual(store.matches, expectedMatches);
+});
+
+// 3c ----------------------------------------------------------------------
+test('retention: memory is bounded, newest logs kept, derived state rebuilt', () => {
+  const store = createStore({ retainLimit: 100 });
+  const logs = makeLogs(1000);
+  store.append(logs);
+
+  assert.equal(store.total, 1000, 'total counts everything received');
+  assert.equal(store.retained, 100, 'only the newest logs are kept');
+  assert.equal(store.dropped, 900);
+  assert.equal(store.viewLength, 100);
+  assert.equal(store.rawIndexAt(0), 900, 'raw indices stay absolute across eviction');
+  assert.equal(store.entryAt(0).msg, logs[900].msg);
+  assert.equal(store.rawIndexAt(99), 999);
+
+  store.setLevels(new Set(['WARN', 'ERROR']));
+  store.setQuery('event');
+  const expectedView = [];
+  for (let raw = 900; raw < 1000; raw += 1) {
+    if (logs[raw].level === 'WARN' || logs[raw].level === 'ERROR') expectedView.push(raw);
+  }
+  assert.deepEqual(store.view, expectedView);
+  assert.equal(store.matchCount, expectedView.length);
+
+  for (let i = 0; i < 50; i += 1) store.append([logs[i]]);
+  assert.equal(store.retained, 100);
+  assert.equal(store.total, 1050);
+  assert.ok(store.viewLength <= 100);
+});
+
 // 4 -----------------------------------------------------------------------
 test('nextMatch wraps forward and backward', () => {
   assert.equal(nextMatch(4, 1, 5), 0);
@@ -143,6 +206,11 @@ test('highlightSegments: zero-length regex and HTML text are safe', () => {
 
   const broken = highlightSegments('x', '(', { regex: true });
   assert.ok(broken && typeof broken.error === 'string', 'invalid regex returns { error }');
+
+  const caret = highlightSegments('abc', '^', { regex: true });
+  assert.deepEqual(caret, [{ text: 'abc', match: false }], 'anchor-only regex terminates');
+  const lookahead = highlightSegments('aaa', '(?=a)', { regex: true });
+  assert.equal(lookahead.map((s) => s.text).join(''), 'aaa', 'lookahead-only regex terminates');
 });
 
 // 7 -----------------------------------------------------------------------
@@ -151,17 +219,40 @@ test('50k full search completes in under 20ms', () => {
   store.append(makeLogs(50000, (i) => (i % 100 === 0 ? `ERROR timeout in module ${i}` : `request handled in ${i % 40}ms`)));
   store.setQuery('warmup'); // warm the JIT on a different query first
 
-  // The machine is shared and noisy: a single sample can be descheduled for
-  // 100ms+. Take the best of up to 10 tries - a genuinely slow search fails
-  // every one of them, while scheduler noise is filtered out.
-  let best = Infinity;
-  for (let attempt = 0; attempt < 10 && best >= 20; attempt += 1) {
+  // Wall-clock samples on a shared machine get descheduled, so report the
+  // distribution and also assert on CPU time (immune to scheduler noise).
+  const samples = [];
+  const cpuStart = process.cpuUsage();
+  for (let attempt = 0; attempt < 30; attempt += 1) {
     const started = performance.now();
     store.setQuery(attempt % 2 === 0 ? 'timeout' : 'module');
-    best = Math.min(best, performance.now() - started);
+    samples.push(performance.now() - started);
   }
+  const cpu = process.cpuUsage(cpuStart);
+  const cpuPerSearch = (cpu.user + cpu.system) / 1000 / samples.length;
+
+  const sorted = [...samples].sort((a, b) => a - b);
+  const best = sorted[0];
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+  console.log(`      50k search: best ${best.toFixed(1)}ms, median ${median.toFixed(1)}ms, p95 ${p95.toFixed(1)}ms, cpu/search ${cpuPerSearch.toFixed(1)}ms`);
+
   assert.equal(store.matchCount, 500);
-  assert.ok(best < 20, `best of 10 full searches was ${best.toFixed(2)}ms`);
+  assert.ok(best < 20, `best full search took ${best.toFixed(2)}ms`);
+  assert.ok(cpuPerSearch < 20, `average CPU per search was ${cpuPerSearch.toFixed(2)}ms`);
+});
+
+// 7b ----------------------------------------------------------------------
+test('regex search over 50k stays under 100ms', () => {
+  const store = createStore();
+  store.append(makeLogs(50000, (i) => (i % 100 === 0 ? `ERROR timeout in module ${i}` : `request handled in ${i % 40}ms`)));
+  store.setQuery('timeout'); // warm the regexp machinery
+  const started = performance.now();
+  store.setQuery('timeout', { regex: true });
+  const elapsed = performance.now() - started;
+  console.log(`      50k regex search: ${elapsed.toFixed(1)}ms`);
+  assert.equal(store.matchCount, 500);
+  assert.ok(elapsed < 100, `regex search took ${elapsed.toFixed(1)}ms`);
 });
 
 // 8 -----------------------------------------------------------------------
@@ -189,6 +280,17 @@ test('stream adapter: emits {ts, level, msg} and stop() clears the timer', () =>
   timers[0].fn(); // a queued tick after stop must not emit
   assert.equal(received.length, 2);
   stop(); // idempotent
+
+  // The real generator plugs in here: its payload must pass through untouched.
+  const injected = { ts: 42, level: 'ERROR', msg: 'injected payload' };
+  const receivedInjected = [];
+  const stopInjected = startStream((log) => receivedInjected.push(log), {
+    scheduler, intervalMs: 10, generator: () => injected,
+  });
+  timers[1].fn();
+  assert.deepEqual(receivedInjected, [injected], 'generator payload is passed through untouched');
+  stopInjected();
+  assert.equal(timers[1].cleared, true);
 });
 
 // -------------------------------------------------------------------------
