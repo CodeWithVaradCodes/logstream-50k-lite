@@ -2,11 +2,11 @@
 
 A virtualized log terminal that streams logs forever while keeping **at most 60 `.log-row` nodes in the DOM at all times** - regardless of log volume, scroll position or browser zoom.
 
-**Live demo:** <https://logstream-50k-lite-delta.vercel.app/>
+**Live demo:** <https://codewithvaradcodes.github.io/logstream-50k-lite/>
 
 ![LogStream 50K (Lite) streaming logs with an active search](screenshot.png)
 
-Vanilla HTML/CSS/JS (ES2020+). No frameworks, no libraries, no CDN, no build step: a static folder deployable to Vercel as-is.
+Vanilla HTML/CSS/JS (ES2020+). No frameworks, no libraries, no CDN, no build step: a static folder deployable as-is to GitHub Pages, Vercel or any static host.
 
 ## Run it
 
