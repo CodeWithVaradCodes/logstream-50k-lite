@@ -1,17 +1,17 @@
 # Verification Record
 
 - **Date:** 2026-12-20
-- **Tested code commit:** `f644c4f` (`f644c4f5ca089ec8319043f210e82be38710a662`) on `main`
+- **Tested code commit:** `db6fd64` (`db6fd648d5bbc59f29255807848a28bc7852fa09`) on `main`
 - **This record:** committed on top of the tested commit; the final commit is tagged `audit-verified`
 - **Environment:** Windows, Node v26.13.1, Chromium in the OpenCode desktop app
 - **Live site:** <https://codewithvaradcodes.github.io/logstream-50k-lite/> (GitHub Pages rebuilds from `main` on push)
 
 ## Test run
 
-`node test.mjs` against `f644c4f`:
+`node test.mjs` against `db6fd64`:
 
 ```
-      50k load: 28.8ms
+      50k load: 25.3ms
 PASS boot: 50k initial load stays under 250ms
 PASS poolRange: <= 60 rows and every visible row covered
 PASS scrollTopForMatch: uses the 4th match VIEW position, row stays visible
@@ -24,9 +24,9 @@ PASS match selection survives retention by absolute raw index
 PASS nextMatch wraps forward and backward
 PASS scroll intent: programmatic ignored, user intent unpins, bottom re-pins
 PASS highlightSegments: zero-length regex and HTML text are safe
-      50k search: best 0.8ms, median 1.0ms, p95 2.1ms, cpu/search 1.0ms
+      50k search: best 0.9ms, median 1.7ms, p95 31.4ms, cpu/search 1.6ms
 PASS 50k full search completes in under 20ms
-      50k regex search: 3.0ms
+      50k regex search: 1.9ms
 PASS regex search over 50k stays under 100ms
 PASS stream adapter: emits {ts, level, msg} and stop() clears the timer
 
@@ -35,7 +35,7 @@ PASS stream adapter: emits {ts, level, msg} and stop() clears the timer
 
 Exit code: **0**. Timing numbers vary per run; assertions are on fixed thresholds.
 
-## Screenshot revision (committed at `f644c4f`)
+## Screenshot revision (unchanged since `f644c4f`)
 
 All 748×558 PNG.
 
@@ -51,13 +51,13 @@ The desktop-layout image is captured at 0.5 page zoom with a forced three-column
 
 ## Browser checks
 
-On `f644c4f`:
+Run on `f644c4f`, the last commit that changed application code (`db6fd64` changes documentation and one test assertion only):
 
-- **Timestamp sequence:** the six newest store entries are strictly ascending 250ms apart, `lastTs > prevTs`, and the tail advanced over 300ms - the initial burst and the live stream now share one generator instance.
+- **Timestamp sequence:** the six newest store entries are strictly ascending 250ms apart, `lastTs > prevTs`, and the tail advanced over 300ms - the initial burst and the live stream share one generator instance.
 - **Retention regression (`?retain=100&debug=1`):** 60 rows max across every step; every match counter valid (`0/0`, `0/19`, `1/19`, `0/12`, `12/14`, `2/13`); a selected record (raw `49955`) was evicted and the counter reset to `0 / 12`; a surviving selection (raw `50145`) re-anchored (`2 / 13`, same raw index); visible row text matched `store.entryAt()` with 0 mismatches; Jump to Latest sat at the bottom with the button hidden.
 - **Console:** 0 messages across all of the above.
 
-Earlier checks on the same UI/rendering code (previous commit `14e4c85`; the only later code change is the shared generator instance and stat captions):
+Earlier checks on the same UI/rendering code (previous commit `14e4c85`):
 
 - Full control matrix (each level off, all off/on, search, Next/Prev, valid/invalid regex, clear, pause/resume): 60 rows at every step, stats consistent, pause froze Total over 700ms, resume flushed, regex error shown, console 0 messages.
 - 1060px scroller height forced: 53 visible rows needed and 53 covered at scroll fractions 0 / 0.5 / 1, 60 nodes.
