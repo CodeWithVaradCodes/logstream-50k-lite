@@ -1,17 +1,17 @@
 # Verification Record
 
 - **Date:** 2026-12-20
-- **Tested code commit:** `14e4c85` (`14e4c85ac4f1968ef8d46d4d9487661424f46e45`) on `main`
+- **Tested code commit:** `f644c4f` (`f644c4f5ca089ec8319043f210e82be38710a662`) on `main`
 - **This record:** committed on top of the tested commit; the final commit is tagged `audit-verified`
 - **Environment:** Windows, Node v26.13.1, Chromium in the OpenCode desktop app
 - **Live site:** <https://codewithvaradcodes.github.io/logstream-50k-lite/> (GitHub Pages rebuilds from `main` on push)
 
 ## Test run
 
-`node test.mjs` against `14e4c85`:
+`node test.mjs` against `f644c4f`:
 
 ```
-      50k load: 29.8ms
+      50k load: 28.8ms
 PASS boot: 50k initial load stays under 250ms
 PASS poolRange: <= 60 rows and every visible row covered
 PASS scrollTopForMatch: uses the 4th match VIEW position, row stays visible
@@ -24,9 +24,9 @@ PASS match selection survives retention by absolute raw index
 PASS nextMatch wraps forward and backward
 PASS scroll intent: programmatic ignored, user intent unpins, bottom re-pins
 PASS highlightSegments: zero-length regex and HTML text are safe
-      50k search: best 1.3ms, median 1.7ms, p95 4.0ms, cpu/search 2.1ms
+      50k search: best 0.8ms, median 1.0ms, p95 2.1ms, cpu/search 1.0ms
 PASS 50k full search completes in under 20ms
-      50k regex search: 23.6ms
+      50k regex search: 3.0ms
 PASS regex search over 50k stays under 100ms
 PASS stream adapter: emits {ts, level, msg} and stop() clears the timer
 
@@ -35,7 +35,7 @@ PASS stream adapter: emits {ts, level, msg} and stop() clears the timer
 
 Exit code: **0**. Timing numbers vary per run; assertions are on fixed thresholds.
 
-## Screenshot revision (committed at `14e4c85`)
+## Screenshot revision (committed at `f644c4f`)
 
 All 748×558 PNG.
 
@@ -45,17 +45,23 @@ All 748×558 PNG.
 | `screenshots/ui-search.png` | `ca21b1ef30bddbda0339416fe43945088220c33559bba5888a86636da7deb161` |
 | `screenshots/ui-regex-error.png` | `4e133cf8cd4ebff1eca3066adee388134bbc1238b3f1aa5e1a385ba910e6fc95` |
 | `screenshots/ui-paused-unpinned.png` | `3d9d0569981250e2ad929c03bce6cf95c4109831b8516b8c666abb42f1afb716` |
-| `screenshots/ui-desktop.png` | `fcf3900a3580d8978d1c6f69526ea8cb72b528971151a242bdde522bc4d8438b` |
+| `screenshots/ui-desktop.png` | `72cf46cf4e522cf2f34da6d91ad8dfb9a1511e7a55760a5fb27bbba623e3b185` |
 
 The desktop-layout image is captured at 0.5 page zoom with a forced three-column stats grid (disclosed in the README); it is not a native wide-window capture.
 
-## Browser checks (final UI, same code state)
+## Browser checks
 
-- **Full control matrix** (load, scroll top/middle/bottom, each level off, all off/on, plain search, Next, Prev, valid regex, invalid regex, clear, pause, resume): `document.querySelectorAll('.log-row').length` was 60 at every step, the DOM Rows stat equalled it, `filtered <= total`, pause froze Total over 700ms, resume flushed, the regex error text was shown, and the console had **0 messages**.
-- **1060px scroller height forced in the page:** 53 visible rows needed and 53 covered at scroll fractions 0 / 0.5 / 1, 60 nodes (checked on the final UI revision).
-- **Retention regression (`?retain=100&debug=1`):** 60 rows max across every step; every match counter valid (`0/0`, `0/18`, `0/7`, `7/8`, `4/16`); visible row text matched `store.entryAt()` with 0 mismatches (checked twice); a surviving selection stayed anchored by absolute raw index (`4 / 16`, raw `50147`); Jump to Latest hid the button and sat at the bottom.
-- **Evicted selection:** with a match selected at `1 / 11` (raw `51343`), 3s of streaming pushed `dropped` to `51410`; the counter reset to `0 / 17` and never exceeded its total.
-- **Frame cadence while streaming, 3s:** 179 frames; median 16.7ms; p95 16.8ms; max 83.3ms; 7 frames over 32ms; 2 over 50ms. Long frames exist in this desktop-app browser; the app's own work is not proven to cause them.
+On `f644c4f`:
+
+- **Timestamp sequence:** the six newest store entries are strictly ascending 250ms apart, `lastTs > prevTs`, and the tail advanced over 300ms - the initial burst and the live stream now share one generator instance.
+- **Retention regression (`?retain=100&debug=1`):** 60 rows max across every step; every match counter valid (`0/0`, `0/19`, `1/19`, `0/12`, `12/14`, `2/13`); a selected record (raw `49955`) was evicted and the counter reset to `0 / 12`; a surviving selection (raw `50145`) re-anchored (`2 / 13`, same raw index); visible row text matched `store.entryAt()` with 0 mismatches; Jump to Latest sat at the bottom with the button hidden.
+- **Console:** 0 messages across all of the above.
+
+Earlier checks on the same UI/rendering code (previous commit `14e4c85`; the only later code change is the shared generator instance and stat captions):
+
+- Full control matrix (each level off, all off/on, search, Next/Prev, valid/invalid regex, clear, pause/resume): 60 rows at every step, stats consistent, pause froze Total over 700ms, resume flushed, regex error shown, console 0 messages.
+- 1060px scroller height forced: 53 visible rows needed and 53 covered at scroll fractions 0 / 0.5 / 1, 60 nodes.
+- Frame cadence while streaming, 3s: 179 frames; median 16.7ms; p95 16.8ms; 7 frames over 32ms; max 83.3ms. Long frames exist in this desktop-app browser; the app's own work is not proven to cause them.
 
 ## Limits
 
