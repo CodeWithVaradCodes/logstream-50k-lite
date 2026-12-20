@@ -1,0 +1,230 @@
+// core.js - DOM-free logic for LogStream 50K (Lite).
+// This module never touches the DOM, timers or storage, so the same file runs
+// in the browser and under Node (`node test.mjs`).
+
+export const POOL = 60; // hard cap of rendered rows
+export const ROW = 20; // row height in px
+export const OVERSCAN = 3;
+export const LEVELS = ['INFO', 'WARN', 'ERROR', 'DEBUG'];
+
+const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
+
+// Compile a search query once. Plain queries are case-insensitive substrings;
+// regex queries never throw here - an invalid pattern yields { error }.
+export function compileQuery(query, regex = false) {
+  const text = query == null ? '' : String(query);
+  if (text === '') return { empty: true, test: () => false, error: null };
+  if (regex) {
+    try {
+      const re = new RegExp(text, 'i');
+      return { empty: false, test: (value) => re.test(String(value)), error: null };
+    } catch (err) {
+      return {
+        empty: false,
+        test: () => false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+  const needle = text.toLowerCase();
+  return {
+    empty: false,
+    test: (value) => String(value).toLowerCase().includes(needle),
+    error: null,
+  };
+}
+
+// The store owns raw logs, the level-filtered view and the query matches.
+// `view` is null while all four levels are active (identity mapping); otherwise
+// it is an array of raw indices. `matches` always holds VIEW positions.
+// Appends update both structures incrementally; only setLevels/setQuery rebuild.
+export function createStore() {
+  const logs = [];
+  let levels = new Set(LEVELS);
+  let view = null;
+  let matches = [];
+  let query = compileQuery('', false);
+
+  const isIdentity = (set) => LEVELS.every((level) => set.has(level));
+
+  function rebuildMatches() {
+    matches = [];
+    if (query.empty) return;
+    if (view === null) {
+      for (let raw = 0; raw < logs.length; raw += 1) {
+        if (query.test(logs[raw].msg)) matches.push(raw);
+      }
+    } else {
+      for (let pos = 0; pos < view.length; pos += 1) {
+        if (query.test(logs[view[pos]].msg)) matches.push(pos);
+      }
+    }
+  }
+
+  function append(batch) {
+    const items = Array.isArray(batch) ? batch : [batch];
+    for (const item of items) {
+      if (item == null) continue;
+      const log = {
+        ts: item.ts == null ? null : item.ts,
+        level: item.level == null ? 'INFO' : String(item.level).toUpperCase(),
+        msg: item.msg == null ? '' : String(item.msg),
+      };
+      const raw = logs.length;
+      logs.push(log);
+
+      let pos = -1;
+      if (view === null) {
+        pos = raw;
+      } else if (levels.has(log.level)) {
+        view.push(raw);
+        pos = view.length - 1;
+      }
+      if (pos >= 0 && !query.empty && query.test(log.msg)) matches.push(pos);
+    }
+  }
+
+  function setLevels(next) {
+    levels = new Set(next || []);
+    if (isIdentity(levels)) {
+      view = null;
+    } else {
+      view = [];
+      for (let raw = 0; raw < logs.length; raw += 1) {
+        if (levels.has(logs[raw].level)) view.push(raw);
+      }
+    }
+    rebuildMatches();
+  }
+
+  function setQuery(next, options = {}) {
+    query = compileQuery(next == null ? '' : String(next), Boolean(options && options.regex));
+    rebuildMatches();
+  }
+
+  function rawIndexAt(viewPos) {
+    if (!Number.isInteger(viewPos) || viewPos < 0) return undefined;
+    if (view === null) return viewPos < logs.length ? viewPos : undefined;
+    return viewPos < view.length ? view[viewPos] : undefined;
+  }
+
+  function entryAt(viewPos) {
+    const raw = rawIndexAt(viewPos);
+    return raw === undefined ? undefined : logs[raw];
+  }
+
+  return {
+    append,
+    setLevels,
+    setQuery,
+    rawIndexAt,
+    entryAt,
+    get total() { return logs.length; },
+    get viewLength() { return view === null ? logs.length : view.length; },
+    get view() { return view; }, // read-only: null means identity
+    get matches() { return matches; }, // read-only: VIEW positions
+    get matchCount() { return matches.length; },
+    get queryError() { return query.error; },
+  };
+}
+
+// Fixed 60-row pool window for a given scrollTop. `total` is the number of rows
+// in the scroller (viewLength), not raw logs.
+export function poolRange(scrollTop, total) {
+  const top = Math.max(0, Number(scrollTop) || 0);
+  const count = Math.max(0, Math.floor(Number(total) || 0));
+  const first = Math.floor(top / ROW);
+  const start = clamp(first - OVERSCAN, 0, Math.max(0, count - POOL));
+  const end = Math.min(count, start + POOL);
+  return { start, end };
+}
+
+// Scroll offset that centers a VIEW position (never a raw index) in the
+// viewport, clamped to the scrollable range.
+export function scrollTopForMatch(viewPos, vh, total) {
+  const pos = Math.max(0, Number(viewPos) || 0);
+  const height = Math.max(0, Number(vh) || 0);
+  const rows = Math.max(0, Number(total) || 0);
+  const maxTop = Math.max(0, rows * ROW - height);
+  return clamp(pos * ROW - (height - ROW) / 2, 0, maxTop);
+}
+
+// Wrap-around step through `len` matches; dir = 1 forward, -1 backward.
+export function nextMatch(index, dir, len) {
+  const count = Math.max(0, Math.floor(Number(len) || 0));
+  if (count === 0) return -1;
+  const step = dir < 0 ? -1 : 1;
+  const current = Number.isInteger(index) ? index : -1;
+  if (current < 0 || current >= count) return step > 0 ? 0 : count - 1;
+  return (current + step + count) % count;
+}
+
+// Pinned-to-bottom state machine. Programmatic scrolls (our own writes) must
+// not unpin; user intent unpins at once; being within 4px of the bottom re-pins.
+export function createScrollIntent() {
+  let pinned = true;
+  let programmaticTop = null;
+  return {
+    get pinned() { return pinned; },
+    markProgrammatic(top) { programmaticTop = Number(top) || 0; },
+    onUserIntent() {
+      pinned = false;
+      programmaticTop = null; // from here on, scroll events are user-driven
+      return { pinned };
+    },
+    onScroll({ scrollTop, scrollHeight, clientHeight } = {}) {
+      const top = Number(scrollTop) || 0;
+      if (programmaticTop !== null && Math.abs(top - programmaticTop) <= 2) {
+        return { pinned };
+      }
+      programmaticTop = null;
+      pinned = (Number(scrollHeight) || 0) - top - (Number(clientHeight) || 0) < 4;
+      return { pinned };
+    },
+  };
+}
+
+// Split text into [{ text, match }] segments. Never returns HTML: callers
+// build text nodes (and <mark>) themselves. Zero-length regex matches are
+// skipped, and an invalid regex returns { error } instead of throwing.
+export function highlightSegments(text, query, options = {}) {
+  const source = text == null ? '' : String(text);
+  const needle = query == null ? '' : String(query);
+  if (needle === '') return [{ text: source, match: false }];
+
+  if (options && options.regex) {
+    let re;
+    try {
+      re = new RegExp(needle, 'gi');
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+    const segments = [];
+    let last = 0;
+    let match;
+    while ((match = re.exec(source)) !== null) {
+      if (match[0].length === 0) {
+        re.lastIndex = match.index + 1; // guarantee progress on zero-length matches
+        continue;
+      }
+      if (match.index > last) segments.push({ text: source.slice(last, match.index), match: false });
+      segments.push({ text: match[0], match: true });
+      last = match.index + match[0].length;
+    }
+    if (last < source.length) segments.push({ text: source.slice(last), match: false });
+    return segments.length > 0 ? segments : [{ text: source, match: false }];
+  }
+
+  const haystack = source.toLowerCase();
+  const lower = needle.toLowerCase();
+  const segments = [];
+  let from = 0;
+  let at;
+  while ((at = haystack.indexOf(lower, from)) !== -1) {
+    if (at > from) segments.push({ text: source.slice(from, at), match: false });
+    segments.push({ text: source.slice(at, at + lower.length), match: true });
+    from = at + lower.length;
+  }
+  if (from < source.length) segments.push({ text: source.slice(from), match: false });
+  return segments.length > 0 ? segments : [{ text: source, match: false }];
+}

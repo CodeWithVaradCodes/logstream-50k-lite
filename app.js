@@ -1,0 +1,303 @@
+// app.js - DOM wiring for LogStream 50K (Lite).
+// All decisions come from core.js; this file only moves data between the DOM
+// and the core functions.
+
+import {
+  POOL, ROW,
+  createStore, poolRange, scrollTopForMatch, nextMatch,
+  createScrollIntent, highlightSegments,
+} from './core.js';
+import { startStream, createStubGenerator } from './stream.js';
+
+const byId = (id) => document.getElementById(id);
+
+const viewport = byId('log-viewport');
+const spacer = byId('log-spacer');
+const searchInput = byId('search-input');
+const matchCountEl = byId('match-count');
+const prevButton = byId('prev-match');
+const nextButton = byId('next-match');
+const regexToggle = byId('regex-toggle');
+const regexError = byId('regex-error');
+const pauseButton = byId('pause-resume');
+const jumpButton = byId('jump-to-latest');
+const statTotal = byId('stat-total');
+const statFiltered = byId('stat-filtered');
+const statNodes = byId('stat-nodes');
+
+const LEVEL_NAMES = ['INFO', 'WARN', 'ERROR', 'DEBUG'];
+const levelBoxes = LEVEL_NAMES.map((level) => [level, byId(`level-${level}`)]);
+
+const store = createStore();
+const intent = createScrollIntent();
+const pool = []; // .log-row nodes, never more than POOL
+const slotState = []; // per-slot cache: { pos, version, visible, parts }
+
+let contentVersion = 0; // bumps whenever the view or the query changes
+let currentMatch = -1;
+let queryText = '';
+let queryRegex = false;
+let pending = [];
+let paused = false;
+let frameId = 0;
+let spacerHeight = -1;
+
+// --- rendering -----------------------------------------------------------
+
+function formatTime(ts) {
+  if (!Number.isFinite(ts)) return '--:--:--.---';
+  const date = new Date(ts);
+  const pad = (value, width = 2) => String(value).padStart(width, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+}
+
+function createRow() {
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  const time = document.createElement('span');
+  time.className = 'log-time';
+  const level = document.createElement('span');
+  level.className = 'log-level';
+  const msg = document.createElement('span');
+  msg.className = 'log-msg';
+  row.append(time, level, msg);
+  return { row, parts: { time, level, msg } };
+}
+
+// Pool nodes are created lazily, up to min(POOL, viewLength).
+function ensurePool(size) {
+  while (pool.length < size && pool.length < POOL) {
+    const { row, parts } = createRow();
+    spacer.append(row);
+    pool.push(row);
+    slotState.push({ pos: -1, version: -1, visible: false, parts });
+  }
+}
+
+function updateRow(slot, pos) {
+  const state = slotState[slot];
+  const entry = store.entryAt(pos);
+  if (!entry) return;
+
+  state.parts.time.textContent = formatTime(entry.ts);
+  state.parts.level.textContent = entry.level;
+
+  const segments = highlightSegments(entry.msg, queryText, { regex: queryRegex });
+  const msg = state.parts.msg;
+  msg.textContent = '';
+  if (Array.isArray(segments)) {
+    for (const segment of segments) {
+      if (segment.match) {
+        const mark = document.createElement('mark');
+        mark.textContent = segment.text;
+        msg.append(mark);
+      } else {
+        msg.append(document.createTextNode(segment.text));
+      }
+    }
+  } else {
+    msg.textContent = entry.msg;
+  }
+
+  pool[slot].style.transform = `translateY(${pos * ROW}px)`;
+}
+
+function renderPool() {
+  const viewLength = store.viewLength;
+  const clientHeight = viewport.clientHeight;
+  const contentHeight = viewLength * ROW;
+  let top = viewport.scrollTop; // the single scrollTop read before writing
+
+  // Resize the spacer before any scrollTop write so the browser can't clamp it.
+  if (spacerHeight !== contentHeight) {
+    spacerHeight = contentHeight;
+    spacer.style.height = `${contentHeight}px`;
+  }
+
+  // Auto-scroll: direct scrollTop write + markProgrammatic, never smooth.
+  if (intent.pinned) {
+    const bottom = Math.max(0, contentHeight - clientHeight);
+    if (top !== bottom) {
+      top = bottom;
+      viewport.scrollTop = bottom;
+      intent.markProgrammatic(bottom);
+    }
+  }
+
+  const { start, end } = poolRange(top, viewLength);
+
+  ensurePool(Math.min(POOL, viewLength));
+
+  const assigned = new Array(pool.length).fill(-1);
+  for (let pos = start; pos < end; pos += 1) assigned[pos % POOL] = pos;
+
+  for (let slot = 0; slot < pool.length; slot += 1) {
+    const state = slotState[slot];
+    const pos = assigned[slot];
+    if (pos === -1) {
+      if (state.visible) {
+        pool[slot].style.display = 'none';
+        state.visible = false;
+      }
+      continue;
+    }
+    if (!state.visible) {
+      pool[slot].style.display = '';
+      state.visible = true;
+    }
+    if (state.pos !== pos || state.version !== contentVersion) {
+      updateRow(slot, pos);
+      state.pos = pos;
+      state.version = contentVersion;
+    }
+  }
+}
+
+function updateCounts() {
+  matchCountEl.textContent = `${currentMatch >= 0 ? currentMatch + 1 : 0} / ${store.matchCount}`;
+  statTotal.textContent = String(store.total);
+  statFiltered.textContent = String(store.viewLength);
+  statNodes.textContent = String(document.querySelectorAll('.log-row').length);
+  prevButton.disabled = store.matchCount === 0;
+  nextButton.disabled = store.matchCount === 0;
+}
+
+// --- frame loop ----------------------------------------------------------
+
+function scheduleFrame() {
+  if (frameId) return;
+  frameId = requestAnimationFrame(frame);
+}
+
+function frame() {
+  frameId = 0;
+  if (!paused && pending.length > 0) store.append(pending.splice(0));
+  renderPool();
+  updateCounts();
+}
+
+// --- actions -------------------------------------------------------------
+
+function jumpToMatch(matchIndex) {
+  if (matchIndex < 0 || matchIndex >= store.matchCount) return;
+  if (intent.pinned) intent.onUserIntent();
+  jumpButton.hidden = false;
+  const top = scrollTopForMatch(store.matches[matchIndex], viewport.clientHeight, store.viewLength);
+  viewport.scrollTop = top;
+  intent.markProgrammatic(top);
+  scheduleFrame();
+}
+
+function stepMatch(dir) {
+  if (store.matchCount === 0) return;
+  if (intent.pinned) intent.onUserIntent();
+  currentMatch = nextMatch(currentMatch, dir, store.matchCount);
+  jumpToMatch(currentMatch);
+  updateCounts();
+}
+
+function applyQuery() {
+  queryText = searchInput.value;
+  queryRegex = regexToggle.checked;
+  store.setQuery(queryText, { regex: queryRegex });
+  contentVersion += 1;
+  currentMatch = store.matchCount > 0 ? 0 : -1;
+  regexError.hidden = !store.queryError;
+  regexError.textContent = store.queryError || '';
+  scheduleFrame();
+  if (queryText !== '' && currentMatch >= 0) jumpToMatch(currentMatch);
+}
+
+function applyLevels() {
+  const levels = new Set();
+  for (const [level, box] of levelBoxes) if (box.checked) levels.add(level);
+  store.setLevels(levels);
+  contentVersion += 1;
+  currentMatch = -1;
+  scheduleFrame();
+}
+
+function setPaused(next) {
+  paused = next;
+  pauseButton.textContent = paused ? 'Resume' : 'Pause';
+  pauseButton.setAttribute('aria-pressed', String(paused));
+  if (!paused) scheduleFrame();
+}
+
+function jumpToLatest() {
+  const clientHeight = viewport.clientHeight;
+  const bottom = Math.max(0, store.viewLength * ROW - clientHeight);
+  viewport.scrollTop = bottom;
+  intent.onScroll({ scrollTop: bottom, scrollHeight: store.viewLength * ROW, clientHeight });
+  intent.markProgrammatic(bottom);
+  jumpButton.hidden = intent.pinned;
+  scheduleFrame();
+}
+
+// --- wiring --------------------------------------------------------------
+
+searchInput.addEventListener('input', applyQuery);
+searchInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    stepMatch(event.shiftKey ? -1 : 1);
+  }
+});
+regexToggle.addEventListener('change', applyQuery);
+prevButton.addEventListener('click', () => stepMatch(-1));
+nextButton.addEventListener('click', () => stepMatch(1));
+pauseButton.addEventListener('click', () => setPaused(!paused));
+jumpButton.addEventListener('click', jumpToLatest);
+for (const [, box] of levelBoxes) box.addEventListener('change', applyLevels);
+
+viewport.addEventListener('scroll', () => {
+  const { pinned } = intent.onScroll({
+    scrollTop: viewport.scrollTop,
+    scrollHeight: viewport.scrollHeight,
+    clientHeight: viewport.clientHeight,
+  });
+  jumpButton.hidden = pinned;
+  scheduleFrame();
+}, { passive: true });
+
+// Unpin immediately on upward wheel, touch scroll, scrollbar drag or nav keys.
+viewport.addEventListener('wheel', (event) => {
+  if (event.deltaY < 0) {
+    intent.onUserIntent();
+    jumpButton.hidden = false;
+  }
+}, { passive: true });
+
+viewport.addEventListener('touchmove', () => {
+  intent.onUserIntent();
+  jumpButton.hidden = false;
+}, { passive: true });
+
+viewport.addEventListener('pointerdown', (event) => {
+  const rect = viewport.getBoundingClientRect();
+  const onScrollbar = event.clientX >= rect.left + viewport.clientWidth;
+  if (onScrollbar) {
+    intent.onUserIntent();
+    jumpButton.hidden = false;
+  }
+});
+
+viewport.addEventListener('keydown', (event) => {
+  if (event.key === 'PageUp' || event.key === 'ArrowUp' || event.key === 'Home') {
+    intent.onUserIntent();
+    jumpButton.hidden = false;
+  }
+});
+
+// --- boot ----------------------------------------------------------------
+
+// Seed a small burst so the terminal is alive on first paint, then stream.
+const generator = createStubGenerator();
+for (let i = 0; i < 120; i += 1) pending.push(generator());
+
+startStream((log) => {
+  pending.push(log);
+  if (!paused) scheduleFrame();
+}, { intervalMs: 120 });
+
+scheduleFrame();

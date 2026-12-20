@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LogStream 50K (Lite)</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <h1>LogStream 50K <span class="badge">Lite</span></h1>
+      <div class="stats" aria-label="Stats">
+        <span class="stat">Total <b id="stat-total">0</b></span>
+        <span class="stat">Filtered <b id="stat-filtered">0</b></span>
+        <span class="stat">Active DOM Nodes <b id="stat-nodes">0</b></span>
+      </div>
+    </header>
+
+    <section class="toolbar" aria-label="Controls">
+      <div class="levels" role="group" aria-label="Levels">
+        <label><input type="checkbox" id="level-INFO" checked> INFO</label>
+        <label><input type="checkbox" id="level-WARN" checked> WARN</label>
+        <label><input type="checkbox" id="level-ERROR" checked> ERROR</label>
+        <label><input type="checkbox" id="level-DEBUG" checked> DEBUG</label>
+      </div>
+
+      <div class="search">
+        <input id="search-input" type="search" placeholder="Search logs" autocomplete="off" spellcheck="false" aria-label="Search logs">
+        <span id="match-count" class="match-count" aria-live="polite">0 / 0</span>
+        <button id="prev-match" type="button">Prev</button>
+        <button id="next-match" type="button">Next</button>
+        <label class="regex-toggle"><input type="checkbox" id="regex-toggle"> Regex</label>
+        <span id="regex-error" class="regex-error" role="alert" hidden></span>
+      </div>
+
+      <div class="stream-actions">
+        <button id="pause-resume" type="button" aria-pressed="false">Pause</button>
+        <button id="jump-to-latest" type="button" hidden>Jump to Latest</button>
+      </div>
+    </section>
+
+    <div id="log-viewport" tabindex="0" role="log" aria-live="off" aria-label="Log output">
+      <div id="log-spacer"></div>
+    </div>
+
+    <p class="hint">Fixed pool of 60 DOM rows · virtualized over the full log · stub generator streaming</p>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

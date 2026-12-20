@@ -1,0 +1,201 @@
+// test.mjs - plain Node test runner for LogStream 50K (Lite).
+// Run: node test.mjs
+// Each test prints PASS or FAIL; any failure exits with code 1.
+
+import assert from 'node:assert';
+import { performance } from 'node:perf_hooks';
+import {
+  POOL, ROW,
+  createStore, poolRange, scrollTopForMatch, nextMatch, createScrollIntent, highlightSegments,
+} from './core.js';
+import { startStream } from './stream.js';
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+
+const CYCLE = ['INFO', 'WARN', 'ERROR', 'DEBUG'];
+
+function makeLogs(count, msgFor = (i) => `event ${i}`) {
+  const logs = [];
+  for (let i = 0; i < count; i += 1) {
+    logs.push({ ts: 1700000000000 + i, level: CYCLE[i % CYCLE.length], msg: msgFor(i) });
+  }
+  return logs;
+}
+
+// 1 -----------------------------------------------------------------------
+test('poolRange: <= 60 rows and every visible row covered', () => {
+  const TOTAL = 50000;
+  for (const vh of [300, 800, 1060]) {
+    const maxTop = TOTAL * ROW - vh;
+    for (let scrollTop = 0; scrollTop <= maxTop; scrollTop += 13) {
+      const { start, end } = poolRange(scrollTop, TOTAL);
+      if (end - start > POOL) assert.fail(`pool has ${end - start} rows at top=${scrollTop} vh=${vh}`);
+      if (start < 0 || end > TOTAL) assert.fail(`pool [${start}, ${end}) out of range at top=${scrollTop}`);
+      const firstVisible = Math.floor(scrollTop / ROW);
+      const lastVisible = Math.floor((scrollTop + vh - 1) / ROW);
+      if (firstVisible < start) assert.fail(`row ${firstVisible} above pool start ${start} (top=${scrollTop} vh=${vh})`);
+      if (lastVisible >= end) assert.fail(`row ${lastVisible} below pool end ${end} (top=${scrollTop} vh=${vh})`);
+    }
+  }
+});
+
+// 2 -----------------------------------------------------------------------
+test('scrollTopForMatch: uses the 4th match VIEW position, row stays visible', () => {
+  const store = createStore();
+  store.append(makeLogs(50000));
+  store.setLevels(new Set(['ERROR', 'WARN']));
+  store.setQuery('event');
+  assert.ok(store.matchCount >= 4, 'need at least four matches');
+
+  const fourthMatch = store.matches[3]; // VIEW position
+  const rawIndex = store.rawIndexAt(fourthMatch);
+  assert.notEqual(rawIndex, fourthMatch, 'view and raw positions must differ for this fixture');
+
+  const vh = 800;
+  const top = scrollTopForMatch(fourthMatch, vh, store.viewLength);
+  const naive = rawIndex * ROW; // the wrong "raw index * ROW" math
+  assert.notEqual(top, naive, `scrollTopForMatch must not equal raw*ROW (${top} vs ${naive})`);
+
+  const firstVisible = Math.floor(top / ROW);
+  const lastVisible = Math.floor((top + vh - 1) / ROW);
+  assert.ok(fourthMatch >= firstVisible && fourthMatch <= lastVisible,
+    `match row ${fourthMatch} not inside visible rows ${firstVisible}-${lastVisible}`);
+});
+
+// 3 -----------------------------------------------------------------------
+test('incremental append equals full rebuild (1,500 logs, filter + query)', () => {
+  const store = createStore();
+  store.setLevels(new Set(['WARN', 'ERROR', 'DEBUG']));
+  store.setQuery('timeout');
+
+  const logs = makeLogs(1500, (i) => (i % 7 === 0 ? `Request timeout #${i}` : `Request ok #${i}`));
+  for (const log of logs) store.append([log]);
+
+  const expectedView = [];
+  logs.forEach((log, raw) => { if (log.level !== 'INFO') expectedView.push(raw); });
+  const expectedMatches = [];
+  expectedView.forEach((raw, pos) => {
+    if (logs[raw].msg.toLowerCase().includes('timeout')) expectedMatches.push(pos);
+  });
+
+  assert.deepEqual(store.view, expectedView);
+  assert.deepEqual(store.matches, expectedMatches);
+  assert.equal(store.total, 1500);
+  assert.equal(store.viewLength, expectedView.length);
+  assert.equal(store.matchCount, expectedMatches.length);
+});
+
+// 4 -----------------------------------------------------------------------
+test('nextMatch wraps forward and backward', () => {
+  assert.equal(nextMatch(4, 1, 5), 0);
+  assert.equal(nextMatch(0, -1, 5), 4);
+  assert.equal(nextMatch(2, 1, 5), 3);
+  assert.equal(nextMatch(2, -1, 5), 1);
+  assert.equal(nextMatch(-1, 1, 5), 0); // no selection -> first
+  assert.equal(nextMatch(-1, -1, 5), 4); // no selection -> last
+  assert.equal(nextMatch(0, 1, 0), -1); // no matches
+});
+
+// 5 -----------------------------------------------------------------------
+test('scroll intent: programmatic ignored, user intent unpins, bottom re-pins', () => {
+  const intent = createScrollIntent();
+  assert.equal(intent.pinned, true, 'starts pinned');
+
+  intent.markProgrammatic(500);
+  assert.deepEqual(
+    intent.onScroll({ scrollTop: 501, scrollHeight: 5000, clientHeight: 800 }),
+    { pinned: true },
+  );
+  assert.equal(intent.pinned, true, 'programmatic scroll must not unpin');
+
+  intent.onScroll({ scrollTop: 900, scrollHeight: 5000, clientHeight: 800 });
+  assert.equal(intent.pinned, false, 'scrolling away from the bottom unpins');
+
+  intent.onScroll({ scrollTop: 4198, scrollHeight: 5000, clientHeight: 800 });
+  assert.equal(intent.pinned, true, 'within 4px of the bottom re-pins');
+
+  intent.onUserIntent();
+  assert.equal(intent.pinned, false, 'onUserIntent unpins immediately');
+});
+
+// 6 -----------------------------------------------------------------------
+test('highlightSegments: zero-length regex and HTML text are safe', () => {
+  const zero = highlightSegments('banana', 'a*', { regex: true });
+  assert.ok(Array.isArray(zero), 'a* must not loop or throw');
+  assert.equal(zero.map((s) => s.text).join(''), 'banana');
+  assert.ok(zero.every((s) => typeof s.text === 'string' && typeof s.match === 'boolean'));
+  assert.ok(zero.every((s) => s.text.length > 0), 'no empty segments');
+  assert.ok(zero.some((s) => s.match), 'at least one "a" segment is marked');
+
+  const html = highlightSegments('<script>', 'script');
+  assert.deepEqual(html, [
+    { text: '<', match: false },
+    { text: 'script', match: true },
+    { text: '>', match: false },
+  ]);
+
+  const plain = highlightSegments('abcABC', 'bc');
+  assert.deepEqual(plain, [
+    { text: 'a', match: false }, { text: 'bc', match: true },
+    { text: 'A', match: false }, { text: 'BC', match: true },
+  ]);
+
+  const broken = highlightSegments('x', '(', { regex: true });
+  assert.ok(broken && typeof broken.error === 'string', 'invalid regex returns { error }');
+});
+
+// 7 -----------------------------------------------------------------------
+test('50k full search completes in under 20ms', () => {
+  const store = createStore();
+  store.append(makeLogs(50000, (i) => (i % 100 === 0 ? `ERROR timeout in module ${i}` : `request handled in ${i % 40}ms`)));
+  store.setQuery('warmup'); // warm the JIT on a different query first
+  const started = performance.now();
+  store.setQuery('timeout');
+  const elapsed = performance.now() - started;
+  assert.equal(store.matchCount, 500);
+  assert.ok(elapsed < 20, `full search took ${elapsed.toFixed(2)}ms`);
+});
+
+// 8 -----------------------------------------------------------------------
+test('stream adapter: emits {ts, level, msg} and stop() clears the timer', () => {
+  const timers = [];
+  const scheduler = {
+    setInterval(fn, ms) { timers.push({ fn, ms, cleared: false }); return timers.length - 1; },
+    clearInterval(id) { timers[id].cleared = true; },
+  };
+  const received = [];
+  const stop = startStream((log) => received.push(log), { scheduler, intervalMs: 100 });
+
+  assert.equal(timers.length, 1, 'one interval scheduled');
+  timers[0].fn();
+  timers[0].fn();
+  assert.equal(received.length, 2);
+  for (const log of received) {
+    assert.equal(typeof log.ts, 'number');
+    assert.equal(typeof log.level, 'string');
+    assert.equal(typeof log.msg, 'string');
+  }
+
+  stop();
+  assert.equal(timers[0].cleared, true, 'stop() clears the interval');
+  timers[0].fn(); // a queued tick after stop must not emit
+  assert.equal(received.length, 2);
+  stop(); // idempotent
+});
+
+// -------------------------------------------------------------------------
+let failed = 0;
+for (const { name, fn } of tests) {
+  try {
+    fn();
+    console.log(`PASS ${name}`);
+  } catch (err) {
+    failed += 1;
+    console.log(`FAIL ${name}`);
+    console.log(`     ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+console.log('');
+console.log(`${tests.length - failed}/${tests.length} tests passed`);
+if (failed > 0) process.exitCode = 1;
