@@ -318,7 +318,7 @@ startStream((log) => {
   // Same retention bound as the store: a long pause cannot grow without limit.
   if (pending.length > pendingLimit) pending.splice(0, pending.length - pendingLimit);
   if (!paused) scheduleFrame();
-}, { intervalMs: STREAM_INTERVAL_MS });
+}, { generator, intervalMs: STREAM_INTERVAL_MS }); // one generator: timestamps stay monotonic
 
 scheduleFrame();
 

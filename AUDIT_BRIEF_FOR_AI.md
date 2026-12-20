@@ -57,7 +57,7 @@ The brief's `getVisibleRange` example (overscan default 5) is described as "a ba
 
 ## 4. UI screenshots
 
-All four are real captures of the app running from the local static server (Chromium in the OpenCode desktop app), saved as PNG 748×558 in `screenshots/` (SHA-256 prefixes are in `VERIFICATION.md`). States were produced through the app's own controls (typing into `#search-input` and firing its `input` event, toggling `#regex-toggle`, clicking `#pause-resume`, dispatching a wheel event) - no DOM was faked and no state was seeded from storage (the app has no storage).
+All five are real captures of the app running from the local static server (Chromium in the OpenCode desktop app), saved as PNG 748×558 in `screenshots/` (SHA-256 hashes are in `VERIFICATION.md`). States were produced through the app's own controls (typing into `#search-input` and firing its `input` event, toggling `#regex-toggle`, clicking `#pause-resume`, dispatching a wheel event) - no DOM was faked and no state was seeded from storage (the app has no storage).
 
 **Disclosure:** the desktop-app browser panel is 543 CSS px wide, so the responsive rule applies (`#log-viewport` height 520px, not the 1060px desktop cap). The 1060px case was verified in the browser by forcing the height: 53 visible rows, 53 covered, 60 nodes, at top/middle/bottom. A visual 1060px capture was attempted but tiled (a known element-capture artifact) and was discarded - the numeric check stands, the visual check does not. The desktop reference shot is captured at 0.5 page zoom with a forced three-column stats grid (the panel is narrower than the 900px breakpoint); it represents the wide layout but is not a native wide-window capture.
 
@@ -308,7 +308,7 @@ Look-alike areas worth probing: slot reuse after the filtered view shrinks then 
 4. **`store.matches` returns the internal array** (documented read-only). Copying it per access would cost O(n); a caller that mutates it would corrupt state.
 5. **Pool nodes are hidden, not removed**, when out of range. `Active DOM Nodes` reports the pool size (≤ 60), not the in-range count.
 6. **Responsive scroller height:** 1060px normally, 520px below 720px width. Both fixed px; never sized from `vh`.
-7. **Level color-coding is not applied per row** - row updates are restricted to `textContent`/transform/`<mark>`, so the level column is uniformly styled text.
+7. **Severity colors are applied per row** through a `lvl-<LEVEL>` class on the level span (required by the final UI); that class write is the one row update beyond `textContent` and `transform` (see item 18).
 8. **Stub timestamps** advance 250ms per generated log while logs arrive every 40ms; they are synthetic and run ahead of arrival time.
 9. **`package.json` exists only for `"type": "module"`.** No dependencies, no build.
 10. **A Vercel deployment from an earlier step still exists** (<https://logstream-50k-lite-delta.vercel.app/>); GitHub Pages is canonical.
@@ -332,13 +332,12 @@ Look-alike areas worth probing: slot reuse after the filtered view shrinks then 
 - [x] Stale-row regression after eviction (`?retain=100`): the bottom row at position 99 showed 4 distinct, advancing timestamps over 4s while Retained stayed 100 and Total grew; 60 rows; 0 console messages.
 - [x] Final retention regression (`?retain=100&debug=1`): 60 rows max across every step; every match counter valid; an evicted selection reset (`1 / 11` -> `0 / 17` after raw 51343 was dropped); a surviving selection re-anchored (`4 / 16`, same absolute raw index); visible row text matched `store.entryAt()` with 0 mismatches (twice); Jump to Latest hid the button at the bottom.
 - [x] New three-card UI states captured and checked in the real browser (Live Tail badge, stat cards, grouped toolbar, Log Output panel, colored levels); 0 console messages.
-- [x] Frame cadence while streaming, 3s: 179 frames, median 16.7ms, p95 16.8ms, 4 frames > 32ms, max 49.9ms, 0 > 50ms.
+- [x] Frame cadence while streaming, 3s runs: 179 frames; median 16.7ms; p95 16.8ms. Long-frame outliers vary per run (max 49.9ms with 4 frames > 32ms in one run; max 83.3ms with 7 frames > 32ms in the final run) - the authoritative final run is recorded in `VERIFICATION.md`.
 
 **Open for the auditor to check:**
 
-- [ ] Long-duration memory (hours) and a pause long enough to hit the buffer cap.
 - [ ] `append` incremental vs rebuild for edge queries (unicode, anchors, overlapping).
-- [ ] Retention boundary cases (`logs.length === limit`, batch > limit, `retainLimit: 1`).
+- [ ] Long-duration memory (hours) and a pause long enough to hit the buffer cap.
 - [ ] Touch devices and overlay scrollbars.
 - [ ] The real `generator.js` once provided (payload shape, rate, stop).
 - [ ] Safari/Firefox behavior.
