@@ -37,7 +37,6 @@ const intent = createScrollIntent();
 const pool = []; // .log-row nodes, never more than POOL
 const slotState = []; // per-slot cache: { pos, version, visible, parts }
 
-let contentVersion = 0; // bumps whenever the view or the query changes
 let currentMatch = -1;
 let queryText = '';
 let queryRegex = false;
@@ -110,6 +109,7 @@ function renderPool() {
   const viewLength = store.viewLength;
   const clientHeight = viewport.clientHeight;
   const contentHeight = viewLength * ROW;
+  const version = store.generation; // cache key: changes when positions remap
   let top = viewport.scrollTop; // the single scrollTop read before writing
 
   // Resize the spacer before any scrollTop write so the browser can't clamp it.
@@ -149,10 +149,10 @@ function renderPool() {
       pool[slot].style.display = '';
       state.visible = true;
     }
-    if (state.pos !== pos || state.version !== contentVersion) {
+    if (state.pos !== pos || state.version !== version) {
       updateRow(slot, pos);
       state.pos = pos;
-      state.version = contentVersion;
+      state.version = version;
     }
   }
 }
@@ -176,7 +176,12 @@ function scheduleFrame() {
 
 function frame() {
   frameId = 0;
+  const generationBefore = store.generation;
   if (!paused && pending.length > 0) store.append(pending.splice(0));
+  if (store.generation !== generationBefore && currentMatch >= 0) {
+    // Retention rebuilt the match list: keep the current match in range.
+    currentMatch = store.matchCount === 0 ? -1 : Math.min(currentMatch, store.matchCount - 1);
+  }
   renderPool();
   updateCounts();
 }
@@ -205,7 +210,6 @@ function applyQuery() {
   queryText = searchInput.value;
   queryRegex = regexToggle.checked;
   store.setQuery(queryText, { regex: queryRegex });
-  contentVersion += 1;
   currentMatch = store.matchCount > 0 ? 0 : -1;
   regexError.hidden = !store.queryError;
   regexError.textContent = store.queryError || '';
@@ -217,7 +221,6 @@ function applyLevels() {
   const levels = new Set();
   for (const [level, box] of levelBoxes) if (box.checked) levels.add(level);
   store.setLevels(levels);
-  contentVersion += 1;
   currentMatch = -1;
   scheduleFrame();
 }

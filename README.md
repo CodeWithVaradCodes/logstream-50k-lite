@@ -66,7 +66,7 @@ The DOM is capped at 60 rows and the in-memory history is capped too: the store 
 
 ### Why is a fixed pool of 60 rows safe - even when the browser is zoomed out?
 
-A fixed pool of nodes is reused: scrolling never creates, removes or re-renders rows. Each slot caches the view position and query version it currently shows, so a slot is touched only when that cache is stale - and then only `textContent` (with `<mark>` built via `createElement`) and `transform: translateY(i * 20px)` are written.
+A fixed pool of nodes is reused: scrolling never creates, removes or re-renders rows. Each slot caches the view position and store generation it currently shows, so a slot is touched only when that cache is stale - and then only `textContent` (with `<mark>` built via `createElement`) and `transform: translateY(i * 20px)` are written.
 
 The pool is sized from a **capped scroller**, not from the window. The brief's finding is that a viewport-derived `getVisibleRange` needs more than 60 nodes (64 at `vh = 1080`, 210 at `vh = 4000` after zoom-out) - so no fixed pool can match a bare `vh`-sized viewport.
 
@@ -106,7 +106,7 @@ Level checkboxes (INFO/WARN/ERROR/DEBUG) · search with live `current / total` c
 
 ## Tests
 
-`node test.mjs` runs 12 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
+`node test.mjs` runs 13 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, row-cache invalidation when retention evicts, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
 
 ## Notes
 

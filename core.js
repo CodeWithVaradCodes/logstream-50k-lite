@@ -49,6 +49,7 @@ export function createStore({ retainLimit = DEFAULT_RETAIN_LIMIT } = {}) {
   const lowerMsgs = []; // pre-lowered messages: plain-text search without per-search allocations
   let dropped = 0; // logs evicted from the front by the retention limit
   let received = 0; // every log ever appended
+  let generation = 0; // bumps whenever a view position may show different content
   let levels = new Set(LEVELS);
   let view = null;
   let matches = [];
@@ -129,18 +130,21 @@ export function createStore({ retainLimit = DEFAULT_RETAIN_LIMIT } = {}) {
     logs.splice(0, excess);
     lowerMsgs.splice(0, excess);
     dropped += excess;
+    generation += 1; // cached rows keyed on view positions must refresh
     rebuildView();
     rebuildMatches();
   }
 
   function setLevels(next) {
     levels = new Set(next || []);
+    generation += 1;
     rebuildView();
     rebuildMatches();
   }
 
   function setQuery(next, options = {}) {
     query = compileQuery(next == null ? '' : String(next), Boolean(options && options.regex));
+    generation += 1;
     rebuildMatches();
   }
 
@@ -167,6 +171,7 @@ export function createStore({ retainLimit = DEFAULT_RETAIN_LIMIT } = {}) {
     get retained() { return logs.length; },
     get dropped() { return dropped; },
     get retainLimit() { return limit; },
+    get generation() { return generation; },
     get viewLength() { return view === null ? logs.length : view.length; },
     get view() { return view; }, // read-only: null means identity
     get matches() { return matches; }, // read-only: VIEW positions

@@ -149,6 +149,35 @@ test('retention: memory is bounded, newest logs kept, derived state rebuilt', ()
   assert.ok(store.viewLength <= 100);
 });
 
+// 3d ----------------------------------------------------------------------
+test('row cache: retention bumps the generation so cached rows refresh', () => {
+  const store = createStore({ retainLimit: 10 });
+  for (let i = 0; i < 10; i += 1) store.append([{ level: 'INFO', msg: `old ${i}` }]);
+
+  // What a rendered slot caches: its view position + the store generation.
+  const cached = { pos: 5, version: store.generation, text: store.entryAt(5).msg };
+  assert.equal(cached.text, 'old 5');
+
+  store.append([{ level: 'INFO', msg: 'newest' }]); // evicts "old 0"
+  assert.notEqual(store.generation, cached.version, 'eviction must invalidate cached rows');
+  assert.notEqual(store.entryAt(cached.pos).msg, cached.text, 'position 5 now shows a different log');
+  assert.equal(store.entryAt(9).msg, 'newest');
+
+  // Appends that do not evict leave cached rows valid.
+  const store2 = createStore({ retainLimit: 10 });
+  store2.append([{ level: 'INFO', msg: 'a' }]);
+  const version = store2.generation;
+  store2.append([{ level: 'INFO', msg: 'b' }]);
+  assert.equal(store2.generation, version, 'appends without eviction keep the cache valid');
+
+  // Filter and query changes invalidate too.
+  store2.setLevels(new Set(['ERROR']));
+  assert.notEqual(store2.generation, version);
+  const afterLevels = store2.generation;
+  store2.setQuery('x');
+  assert.notEqual(store2.generation, afterLevels);
+});
+
 // 4 -----------------------------------------------------------------------
 test('nextMatch wraps forward and backward', () => {
   assert.equal(nextMatch(4, 1, 5), 0);
