@@ -114,6 +114,6 @@ Level checkboxes (INFO/WARN/ERROR/DEBUG) · search with live `current / total` c
 
 ## Notes
 
-- The stub generator feeds 50,000 initial logs at boot, then streams 25 logs/second (40ms) through the same adapter the real `generator.js` will use. The real generator was not provided in this workspace; connecting it is pending and needs only `options.generator` (or swapping `createStubGenerator`).
+- The stream comes from `stream.js`'s seeded generator behind the `startStream(onLog) -> stop()` adapter (50,000 initial logs, then 25 logs/second); each log has the shape `{ ts, level, msg }`. A real generator plugs in via `options.generator` (or by swapping the factory) without touching the UI.
 - `#log-viewport` is 1060px tall, dropping to 520px below 720px width; never sized from `vh`.
 - `onUserIntent()` clears the programmatic marker (a later bottom write must be able to re-pin).
