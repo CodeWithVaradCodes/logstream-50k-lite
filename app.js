@@ -291,13 +291,16 @@ viewport.addEventListener('keydown', (event) => {
 
 // --- boot ----------------------------------------------------------------
 
-// Seed a small burst so the terminal is alive on first paint, then stream.
+// 50,000 initial logs, then 25 live logs per second (one every 40ms).
+const INITIAL_LOGS = 50000;
+const STREAM_INTERVAL_MS = 40; // 1000 / 25
+
 const generator = createStubGenerator();
-for (let i = 0; i < 120; i += 1) pending.push(generator());
+for (let i = 0; i < INITIAL_LOGS; i += 1) pending.push(generator());
 
 startStream((log) => {
   pending.push(log);
   if (!paused) scheduleFrame();
-}, { intervalMs: 120 });
+}, { intervalMs: STREAM_INTERVAL_MS });
 
 scheduleFrame();

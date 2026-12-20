@@ -2,6 +2,10 @@
 
 A virtualized log terminal that streams logs forever while keeping **at most 60 `.log-row` nodes in the DOM at all times** - regardless of log volume, scroll position or browser zoom.
 
+**Live demo:** <https://logstream-50k-lite-delta.vercel.app/>
+
+![LogStream 50K (Lite) streaming logs with an active search](screenshot.png)
+
 Vanilla HTML/CSS/JS (ES2020+). No frameworks, no libraries, no CDN, no build step: a static folder deployable to Vercel as-is.
 
 ## Run it
@@ -46,7 +50,9 @@ Vanilla HTML/CSS/JS (ES2020+). No frameworks, no libraries, no CDN, no build ste
 
 ### Why is a fixed pool of 60 rows safe - even when the browser is zoomed out?
 
-Because the pool is sized from a **capped scroller**, not from the window. The brief's finding is that a viewport-derived `getVisibleRange` needs more than 60 nodes (64 at `vh = 1080`, 210 at `vh = 4000` after zoom-out) - so no fixed pool can match a bare `vh`-sized viewport.
+A fixed pool of nodes is reused: scrolling never creates, removes or re-renders rows. Each slot caches the view position and query version it currently shows, so a slot is touched only when that cache is stale - and then only `textContent` (with `<mark>` built via `createElement`) and `transform: translateY(i * 20px)` are written.
+
+The pool is sized from a **capped scroller**, not from the window. The brief's finding is that a viewport-derived `getVisibleRange` needs more than 60 nodes (64 at `vh = 1080`, 210 at `vh = 4000` after zoom-out) - so no fixed pool can match a bare `vh`-sized viewport.
 
 The fix is to cap `#log-viewport` at `max-height: 1060px` (53 rows): zooming out grows the browser window, not the measured scroller. At most `ceil(1060 / 20) = 53` rows can be visible. With `start = firstVisible - 3`, the pool covers `firstVisible - 3 … firstVisible + 56`, which is every visible row plus margin. Near the bottom the clamp to `total - 60` shifts the window down, but `end = total` still covers the last visible row. `POOL`, `ROW` and `OVERSCAN` live in `core.js`, and `test.mjs` walks every 13px of scroll for viewport heights 300, 800 and 1060 asserting zero uncovered rows.
 
@@ -54,7 +60,7 @@ Because only pool nodes ever carry the `.log-row` class (`ensurePool` stops at `
 
 ### How do scroll intent and auto-scroll coexist without fighting each other?
 
-`pinned` means "follow the tail". `markProgrammatic(top)` records the offset of our own `scrollTop` write; `onScroll()` ignores scroll events within **2px** of it (those are ours), and otherwise recomputes:
+Logs arrive 25 times per second (one every 40ms), but `pinned` means "follow the tail". `markProgrammatic(top)` records the offset of our own `scrollTop` write; `onScroll()` ignores scroll events within **2px** of it (those are ours), and otherwise recomputes:
 
 ```js
 pinned = (scrollHeight - scrollTop - clientHeight) < 4;
@@ -88,6 +94,6 @@ Level checkboxes (INFO/WARN/ERROR/DEBUG) · search with live `current / total` c
 
 ## Notes
 
-- The stub generator feeds 120 seeded logs at boot so the terminal is alive on first paint, then streams every 120ms.
+- The stub generator feeds 50,000 initial logs at boot, then streams 25 logs/second (40ms) through the same adapter the real `generator.js` will use.
 - `#log-viewport` is 1060px tall, dropping to 520px below 720px width; never sized from `vh`.
 - `onUserIntent()` clears the programmatic marker (a later bottom write must be able to re-pin).
