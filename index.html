@@ -10,43 +10,81 @@
 <body>
   <main class="app">
     <header class="app-header">
-      <h1>LogStream 50K <span class="badge">Lite</span></h1>
-      <div class="stats" aria-label="Stats">
-        <span class="stat">Total <b id="stat-total">0</b></span>
-        <span class="stat">Retained <b id="stat-retained">0</b></span>
-        <span class="stat">Filtered <b id="stat-filtered">0</b></span>
-        <span class="stat">Active DOM Nodes <b id="stat-nodes">0</b></span>
+      <div class="brand">
+        <h1>LogStream 50K <span class="badge">Lite</span></h1>
+        <p class="tagline">Virtualized runtime logs. 60 DOM rows, regardless of volume.</p>
+      </div>
+      <div class="live">
+        <span class="live-badge"><span class="live-dot"></span> Live Tail</span>
+        <span class="live-note">Streaming runtime logs in real time</span>
       </div>
     </header>
 
+    <section class="stats" aria-label="Stats">
+      <article class="stat-card">
+        <span class="stat-label">Total</span>
+        <span class="stat-value" id="stat-total">0</span>
+        <span class="stat-sub">All buffered logs</span>
+      </article>
+      <article class="stat-card" title="Filtered counts only logs kept in memory; older logs are dropped by the retention limit.">
+        <span class="stat-label">Filtered</span>
+        <span class="stat-value" id="stat-filtered">0</span>
+        <span class="stat-sub">Matches in retained history</span>
+      </article>
+      <article class="stat-card" aria-label="Active DOM Nodes">
+        <span class="stat-label">DOM Rows</span>
+        <span class="stat-value"><span id="stat-nodes">0</span><span class="stat-cap"> / 60</span></span>
+        <span class="stat-sub">Fixed render pool</span>
+      </article>
+    </section>
+
     <section class="toolbar" aria-label="Controls">
-      <div class="levels" role="group" aria-label="Levels">
-        <label><input type="checkbox" id="level-INFO" checked> INFO</label>
-        <label><input type="checkbox" id="level-WARN" checked> WARN</label>
-        <label><input type="checkbox" id="level-ERROR" checked> ERROR</label>
-        <label><input type="checkbox" id="level-DEBUG" checked> DEBUG</label>
+      <div class="control-group">
+        <span class="group-label">Severity</span>
+        <div class="levels" role="group" aria-label="Levels">
+          <label><input type="checkbox" id="level-INFO" checked><span class="dot dot-INFO"></span> INFO</label>
+          <label><input type="checkbox" id="level-WARN" checked><span class="dot dot-WARN"></span> WARN</label>
+          <label><input type="checkbox" id="level-ERROR" checked><span class="dot dot-ERROR"></span> ERROR</label>
+          <label><input type="checkbox" id="level-DEBUG" checked><span class="dot dot-DEBUG"></span> DEBUG</label>
+        </div>
       </div>
 
-      <div class="search">
-        <input id="search-input" type="search" placeholder="Search logs" autocomplete="off" spellcheck="false" aria-label="Search logs">
-        <span id="match-count" class="match-count" aria-live="polite">0 / 0</span>
-        <button id="prev-match" type="button">Prev</button>
-        <button id="next-match" type="button">Next</button>
-        <label class="regex-toggle"><input type="checkbox" id="regex-toggle"> Regex</label>
-        <span id="regex-error" class="regex-error" role="alert" hidden></span>
+      <div class="control-group search-group">
+        <span class="group-label">Search</span>
+        <div class="search">
+          <input id="search-input" type="search" placeholder="Filter messages..." autocomplete="off" spellcheck="false" aria-label="Search logs">
+          <span id="regex-error" class="regex-error" role="alert" hidden></span>
+        </div>
       </div>
 
-      <div class="stream-actions">
-        <button id="pause-resume" type="button" aria-pressed="false">Pause</button>
-        <button id="jump-to-latest" type="button" hidden>Jump to Latest</button>
+      <div class="control-group matches-group">
+        <span class="group-label">Matches</span>
+        <div class="matches">
+          <span id="match-count" class="match-count" aria-live="polite">0 / 0</span>
+          <button id="prev-match" type="button" class="icon-button" title="Previous match" aria-label="Previous match">&#8249;</button>
+          <button id="next-match" type="button" class="icon-button" title="Next match" aria-label="Next match">&#8250;</button>
+        </div>
+      </div>
+
+      <div class="control-group options-group">
+        <span class="group-label">Options</span>
+        <div class="options">
+          <label class="regex-toggle"><input type="checkbox" id="regex-toggle"> Regex</label>
+          <button id="pause-resume" type="button" aria-pressed="false">Pause</button>
+          <button id="jump-to-latest" type="button" hidden>Jump to Latest</button>
+        </div>
       </div>
     </section>
 
-    <div id="log-viewport" tabindex="0" role="log" aria-live="off" aria-label="Log output">
-      <div id="log-spacer"></div>
-    </div>
-
-    <p class="hint">Fixed pool of 60 DOM rows · virtualized over the full log · stub generator streaming</p>
+    <section class="log-panel" aria-label="Log output">
+      <header class="log-panel-head">
+        <h2><span class="panel-dot"></span> Log Output</h2>
+        <span class="log-panel-note">Streaming runtime logs in real time</span>
+      </header>
+      <div id="log-viewport" tabindex="0" role="log" aria-live="off" aria-label="Log output">
+        <div id="log-spacer"></div>
+      </div>
+    </section>
   </main>
   <script type="module" src="app.js"></script>
 </body>

@@ -5,8 +5,8 @@
 import assert from 'node:assert';
 import { performance } from 'node:perf_hooks';
 import {
-  POOL, ROW,
-  createStore, poolRange, scrollTopForMatch, nextMatch, createScrollIntent, highlightSegments,
+  POOL, ROW, DEFAULT_RETAIN_LIMIT,
+  createStore, poolRange, scrollTopForMatch, nextMatch, createScrollIntent, highlightSegments, reconcileMatch,
 } from './core.js';
 import { startStream } from './stream.js';
 
@@ -178,6 +178,62 @@ test('row cache: retention bumps the generation so cached rows refresh', () => {
   assert.notEqual(store2.generation, afterLevels);
 });
 
+// 3e ----------------------------------------------------------------------
+test('retention config: invalid limits fall back, minimum is 1, boundary exact', () => {
+  assert.equal(createStore({ retainLimit: NaN }).retainLimit, DEFAULT_RETAIN_LIMIT);
+  assert.equal(createStore({ retainLimit: Infinity }).retainLimit, DEFAULT_RETAIN_LIMIT);
+  assert.equal(createStore({ retainLimit: -Infinity }).retainLimit, DEFAULT_RETAIN_LIMIT);
+  assert.equal(createStore({ retainLimit: 0 }).retainLimit, 1);
+  assert.equal(createStore({ retainLimit: 1 }).retainLimit, 1);
+
+  const minimal = createStore({ retainLimit: 1 });
+  minimal.append([{ level: 'INFO', msg: 'a' }, { level: 'INFO', msg: 'b' }]);
+  assert.equal(minimal.retained, 1);
+  assert.equal(minimal.total, 2);
+  assert.equal(minimal.entryAt(0).msg, 'b');
+
+  // A batch larger than the limit is trimmed once, keeping the newest.
+  const batch = createStore({ retainLimit: 5 });
+  batch.append(makeLogs(20));
+  assert.equal(batch.retained, 5);
+  assert.equal(batch.dropped, 15);
+  assert.equal(batch.rawIndexAt(0), 15);
+  assert.equal(batch.entryAt(4).msg, 'event 19');
+
+  // Exactly at the boundary nothing is evicted; the next append evicts one.
+  const edge = createStore({ retainLimit: 5 });
+  edge.append(makeLogs(5));
+  assert.equal(edge.retained, 5);
+  assert.equal(edge.dropped, 0);
+  const generationAtBoundary = edge.generation;
+  edge.append([{ level: 'INFO', msg: 'sixth' }]);
+  assert.equal(edge.retained, 5);
+  assert.equal(edge.dropped, 1);
+  assert.notEqual(edge.generation, generationAtBoundary);
+});
+
+// 3f ----------------------------------------------------------------------
+test('match selection survives retention by absolute raw index', () => {
+  const store = createStore({ retainLimit: 100 });
+  // Even messages are hits; after the first trim logs 100..199 are retained.
+  store.append(makeLogs(200, (i) => (i % 2 === 0 ? `hit ${i}` : `miss ${i}`)));
+  store.setQuery('hit');
+
+  const selectedView = 10;
+  const selectedRaw = store.rawIndexAt(store.matches[selectedView]);
+  assert.equal(selectedRaw, 120); // the 10th hit sits at view position 20 -> raw 120
+
+  // 20 more logs evict raw 100..119, including 10 hits before the selection.
+  store.append(makeLogs(20));
+  const reconciled = reconcileMatch(store, selectedRaw);
+  assert.equal(reconciled, 0);
+  assert.equal(store.rawIndexAt(store.matches[reconciled]), selectedRaw);
+
+  // Once the selected record itself is evicted, reconciliation resets it.
+  store.append(makeLogs(200));
+  assert.equal(reconcileMatch(store, selectedRaw), -1);
+});
+
 // 4 -----------------------------------------------------------------------
 test('nextMatch wraps forward and backward', () => {
   assert.equal(nextMatch(4, 1, 5), 0);
@@ -209,6 +265,12 @@ test('scroll intent: programmatic ignored, user intent unpins, bottom re-pins', 
 
   intent.onUserIntent();
   assert.equal(intent.pinned, false, 'onUserIntent unpins immediately');
+
+  intent.pin();
+  assert.equal(intent.pinned, true, 'pin() re-attaches to the tail');
+  intent.markProgrammatic(4198);
+  intent.onScroll({ scrollTop: 4198, scrollHeight: 5000, clientHeight: 800 });
+  assert.equal(intent.pinned, true, 'a programmatic write after pin() does not unpin');
 });
 
 // 6 -----------------------------------------------------------------------

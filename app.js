@@ -5,7 +5,7 @@
 import {
   POOL, ROW,
   createStore, poolRange, scrollTopForMatch, nextMatch,
-  createScrollIntent, highlightSegments,
+  createScrollIntent, highlightSegments, reconcileMatch,
 } from './core.js';
 import { startStream, createStubGenerator } from './stream.js';
 
@@ -22,7 +22,6 @@ const regexError = byId('regex-error');
 const pauseButton = byId('pause-resume');
 const jumpButton = byId('jump-to-latest');
 const statTotal = byId('stat-total');
-const statRetained = byId('stat-retained');
 const statFiltered = byId('stat-filtered');
 const statNodes = byId('stat-nodes');
 
@@ -84,6 +83,7 @@ function updateRow(slot, pos) {
 
   state.parts.time.textContent = formatTime(entry.ts);
   state.parts.level.textContent = entry.level;
+  state.parts.level.className = `log-level lvl-${entry.level}`;
 
   const segments = highlightSegments(entry.msg, queryText, { regex: queryRegex });
   const msg = state.parts.msg;
@@ -158,9 +158,9 @@ function renderPool() {
 }
 
 function updateCounts() {
-  matchCountEl.textContent = `${currentMatch >= 0 ? currentMatch + 1 : 0} / ${store.matchCount}`;
+  const shown = currentMatch >= 0 && currentMatch < store.matchCount ? currentMatch + 1 : 0;
+  matchCountEl.textContent = `${shown} / ${store.matchCount}`;
   statTotal.textContent = String(store.total);
-  statRetained.textContent = String(store.retained);
   statFiltered.textContent = String(store.viewLength);
   statNodes.textContent = String(document.querySelectorAll('.log-row').length);
   prevButton.disabled = store.matchCount === 0;
@@ -176,11 +176,18 @@ function scheduleFrame() {
 
 function frame() {
   frameId = 0;
+  // Remember the selection by ABSOLUTE raw index: retention can rebuild matches.
+  const selectedRaw = currentMatch >= 0 && currentMatch < store.matchCount
+    ? store.rawIndexAt(store.matches[currentMatch])
+    : undefined;
+
   const generationBefore = store.generation;
   if (!paused && pending.length > 0) store.append(pending.splice(0));
-  if (store.generation !== generationBefore && currentMatch >= 0) {
-    // Retention rebuilt the match list: keep the current match in range.
-    currentMatch = store.matchCount === 0 ? -1 : Math.min(currentMatch, store.matchCount - 1);
+
+  if (store.generation !== generationBefore) {
+    // View or match list rebuilt: re-anchor the selection, or drop it when the
+    // selected record was evicted.
+    currentMatch = reconcileMatch(store, selectedRaw);
   }
   renderPool();
   updateCounts();
@@ -236,9 +243,9 @@ function jumpToLatest() {
   const clientHeight = viewport.clientHeight;
   const bottom = Math.max(0, store.viewLength * ROW - clientHeight);
   viewport.scrollTop = bottom;
-  intent.onScroll({ scrollTop: bottom, scrollHeight: store.viewLength * ROW, clientHeight });
+  intent.pin(); // explicit tail request: ignore any earlier programmatic marker
   intent.markProgrammatic(bottom);
-  jumpButton.hidden = intent.pinned;
+  jumpButton.hidden = true;
   scheduleFrame();
 }
 
@@ -314,3 +321,8 @@ startStream((log) => {
 }, { intervalMs: STREAM_INTERVAL_MS });
 
 scheduleFrame();
+
+// Read-only debug hook for the browser regression checks (?debug=1).
+if (new URLSearchParams(window.location.search).has('debug')) {
+  window.__logstream = { store, pool, viewport };
+}

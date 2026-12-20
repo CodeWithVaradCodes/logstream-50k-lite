@@ -4,7 +4,7 @@ Self-contained brief for an independent AI (or human) auditor. Read this file, t
 
 - **Generated:** 2026-12-20, from files read and commands run in the build session (nothing below is from memory).
 - **Required output format:** for each area in the audit checklist, either state `no issues found` explicitly or list each issue with file/function, evidence, severity and a suggested fix. Never claim something was verified unless you ran it. Flag any change to a required ID, function name or data shape as **breaking**.
-- **Tested code state:** recorded in `VERIFICATION.md` with the exact commit hash, test output and screenshot hashes (the final commit is tagged `audit-verified`). The state described here includes the fixes from the review rounds: bounded retention, row-cache invalidation on eviction, richer performance measurements and the extra regex/retention tests.
+- **Tested code state:** recorded in `VERIFICATION.md` with the exact commit hash, test output and screenshot hashes (the final commit is tagged `audit-verified`). The state described here includes the fixes from the review rounds: bounded retention, row-cache invalidation on eviction, match re-anchoring across eviction, retention-limit validation, richer performance measurements, the final three-card UI and the extra regex/retention tests.
 - **Status of the real generator:** still not integrated - `generator.js` is not present in this workspace. Treat that requirement as **pending**, not complete (section 12).
 
 ---
@@ -20,7 +20,7 @@ Self-contained brief for an independent AI (or human) auditor. Read this file, t
 | Repo | <https://github.com/CodeWithVaradCodes/logstream-50k-lite> |
 | Live site | <https://codewithvaradcodes.github.io/logstream-50k-lite/> (GitHub Pages, `main` / root, `.nojekyll`) |
 | Branch / remote | `main` tracking `origin/main` |
-| Tests | `node test.mjs` - **12/12 passed, exit 0** (section 9) |
+| Tests | `node test.mjs` - **15/15 passed, exit 0** (section 9) |
 | Local run | Any static server in the repo root, then open `/`: `npx serve .` or `python -m http.server 8000`. ES modules do not load from `file://`. |
 
 There is no persistence layer: no `localStorage`, no cookies, no saved-state format. Every log comes from the streaming adapter, so UI state is produced through the app's own controls.
@@ -59,26 +59,27 @@ The brief's `getVisibleRange` example (overscan default 5) is described as "a ba
 
 All four are real captures of the app running from the local static server (Chromium in the OpenCode desktop app), saved as PNG 748×558 in `screenshots/` (SHA-256 prefixes are in `VERIFICATION.md`). States were produced through the app's own controls (typing into `#search-input` and firing its `input` event, toggling `#regex-toggle`, clicking `#pause-resume`, dispatching a wheel event) - no DOM was faked and no state was seeded from storage (the app has no storage).
 
-**Disclosure:** the desktop-app browser panel is 543 CSS px wide, so the responsive rule applies (`#log-viewport` height 520px, not the 1060px desktop cap). The 1060px case was verified in the browser by forcing the height: 53 visible rows, 53 covered, 60 nodes, at top/middle/bottom. A visual 1060px capture was attempted but tiled (a known element-capture artifact) and was discarded - the numeric check stands, the visual check does not.
+**Disclosure:** the desktop-app browser panel is 543 CSS px wide, so the responsive rule applies (`#log-viewport` height 520px, not the 1060px desktop cap). The 1060px case was verified in the browser by forcing the height: 53 visible rows, 53 covered, 60 nodes, at top/middle/bottom. A visual 1060px capture was attempted but tiled (a known element-capture artifact) and was discarded - the numeric check stands, the visual check does not. The desktop reference shot is captured at 0.5 page zoom with a forced three-column stats grid (the panel is narrower than the 900px breakpoint); it represents the wide layout but is not a native wide-window capture.
 
 | File | State shown |
 |---|---|
-| `screenshots/ui-stream.png` | Streaming, pinned to bottom: 52,302 total and retained, all levels, 60 active DOM nodes, `0 / 0` matches |
-| `screenshots/ui-search.png` | Search `timeout`: `1 / 8263`, yellow `<mark>` highlights, Jump to Latest visible (jumping unpinned) |
+| `screenshots/ui-stream.png` | Streaming, pinned to bottom; the page is scrolled to the toolbar so controls and rows are visible; 60 DOM nodes |
+| `screenshots/ui-search.png` | Search `timeout`: `1 / 7913`, yellow `<mark>` highlights, Jump to Latest visible (jumping unpinned) |
 | `screenshots/ui-regex-error.png` | Regex on with `(`: inline red error `Invalid regular expression: /(/i: Unterminated group`, count `0 / 0`, Prev/Next disabled |
 | `screenshots/ui-paused-unpinned.png` | Paused (`Resume` label) and unpinned: Jump to Latest visible, stream buffered |
+| `screenshots/ui-desktop.png` | Full layout at 0.5 zoom with the stats grid forced to three columns: three stat cards, Live Tail badge, grouped toolbar, Log Output panel |
 
 ## 5. Repository layout
 
 | File | Size / lines | Role |
 |---|---|---|
-| `core.js` | 10,223 B / 282 | DOM-free logic: store with retention, pool window math, scroll-intent state machine, query compiler, highlighter. No DOM, no timers, no storage. |
-| `app.js` | 10,477 B / 316 | DOM wiring only: 60-slot pool + per-slot cache, rAF frame loop, stream flush, bounded pause buffer, controls. |
+| `core.js` | 11,087 B / 306 | DOM-free logic: store with retention, pool window math, scroll-intent state machine, query compiler, highlighter, match reconciliation. No DOM, no timers, no storage. |
+| `app.js` | 10,892 B / 328 | DOM wiring only: 60-slot pool + per-slot cache, rAF frame loop, stream flush, bounded pause buffer, controls. |
 | `stream.js` | 2,021 B / 54 | Generator adapter: `startStream(onLog) -> stop()`, seeded stub generator, injectable scheduler/generator. |
-| `test.mjs` | 14,674 B / 339 | Entire suite with `node:assert`; PASS/FAIL lines; `process.exitCode = 1` on failure. |
-| `index.html` | 2,273 B / 53 | Shell: stats bar (4 stats), toolbar, `#log-viewport` > `#log-spacer`, module script, `data:` favicon. |
-| `style.css` | 4,571 B / 187 | Terminal theme; scroller 1060px capped, `contain: strict`, `overflow-anchor: none`, `scroll-behavior: auto`. |
-| `README.md` | 8,981 B / 115 | Docs: architecture, virtualization Q&A, retention, controls, tests, screenshots, live link. Verbatim in the appendix. |
+| `test.mjs` | 17,573 B / 401 | Entire suite with `node:assert`; PASS/FAIL lines; `process.exitCode = 1` on failure. |
+| `index.html` | 4,093 B / 91 | Shell: header with Live Tail badge, three stat cards, grouped toolbar, `#log-viewport` > `#log-spacer`, module script, `data:` favicon. |
+| `style.css` | 8,385 B / 358 | Dark terminal theme; scroller 1060px capped, `contain: strict`, `overflow-anchor: none`, `scroll-behavior: auto`. |
+| `README.md` | 9,352 B / 119 | Docs: architecture, virtualization Q&A, retention, controls, tests, screenshots, live link. Verbatim in the appendix. |
 | `package.json` | 144 B / 9 | Only `"type": "module"` (so `core.js` is ESM in Node) and a `test` script. No dependencies. |
 | `.nojekyll` | 0 B | GitHub Pages serves files as-is. |
 | `.gitignore` | 4 lines | `node_modules/`, `.vercel`, `.env*`, `.DS_Store`. |
@@ -130,6 +131,9 @@ No clock, storage or message bus is needed by this app (no persistence, no time-
 - `setQuery(q, { regex })` - compiles the query (invalid regex never throws), rebuilds `matches`.
 - Getters: `total` (**every log received**), `retained` (logs still in memory), `dropped`, `retainLimit`, `generation` (bumps when a view position may show different content: retention trim, level change, query change), `viewLength`, `view`, `matches`, `matchCount`, `queryError`.
 - `rawIndexAt(viewPos)` -> **absolute** raw index or `undefined`; `entryAt(viewPos)` -> log entry or `undefined`.
+- `reconcileMatch(store, selectedRaw)` (exported helper) -> the VIEW position of the record with that absolute raw index after a rebuild, or `-1` when it was evicted. `app.js` uses it to re-anchor the current match.
+
+`retainLimit` normalization: `null`, `NaN`, `Infinity` and `-Infinity` fall back to `DEFAULT_RETAIN_LIMIT`; finite numbers are floored with a minimum of 1 (so `0` means one retained log).
 
 Retention: once `logs.length > retainLimit`, `trim()` splices the oldest entries, advances `dropped`, then rebuilds `view` and `matches` once. Raw indices are absolute (`dropped + array position`), so they stay stable across eviction. Trimming is rare (every `retainLimit - previous` appends), so the rebuild cost is amortized. Default limit: 250,000 logs.
 
@@ -197,6 +201,7 @@ if (state.pos !== pos || state.version !== contentVersion) {
 - Starts `pinned = true`; exposes a `pinned` getter.
 - `markProgrammatic(top)` records our own write offset.
 - `onUserIntent()` sets `pinned = false` **and clears the programmatic marker** (after user intent, scroll events are user-driven).
+- `pin()` sets `pinned = true` and clears the marker (explicit tail request from Jump to Latest).
 - `onScroll({...})`: if within 2px of the programmatic top, return the current `{ pinned }` untouched; otherwise clear the marker and set `pinned = (scrollHeight - scrollTop - clientHeight) < 4`.
 
 ### `highlightSegments(text, query, { regex })`
@@ -214,13 +219,14 @@ Plain queries are case-insensitive substrings. Regex queries use `gi`, skip zero
 | `#log-spacer` | Spacer, `height = viewLength * 20px`, `position: relative` |
 | `#search-input`, `#match-count`, `#prev-match`, `#next-match`, `#regex-toggle`, `#regex-error` | Search controls |
 | `#pause-resume`, `#jump-to-latest` | Stream controls |
-| `#stat-total`, `#stat-retained`, `#stat-filtered`, `#stat-nodes` | Stats bar (Total, Retained, Filtered, Active DOM Nodes) |
+| `#stat-total`, `#stat-filtered`, `#stat-nodes` | Stat cards (Total, Filtered, DOM Rows). `#stat-nodes` is the live `.log-row` count, displayed as `60 / 60`. The store's `retained` value stays in the API (and `?debug=1`), but is not one of the three cards - Filtered's sub-label clarifies it counts retained history. |
+| `window.__logstream` | Only with `?debug=1`: read-only `{ store, pool, viewport }` for the browser regression checks |
 | `#level-INFO`, `#level-WARN`, `#level-ERROR`, `#level-DEBUG` | Level checkboxes |
 
 ### Rendering model
 
 - Row for view position `i` lives in `pool[i % 60]`; slots are created lazily up to `min(60, viewLength)`.
-- Each slot caches `{ pos, version, visible }`, where `version` is `store.generation`. Only stale slots are updated; updates are exclusively `textContent`, `<mark>`/text nodes created with `createElement`/`createTextNode`, and `transform: translateY(pos * 20px)`. Out-of-range slots get `display: none`.
+- Each slot caches `{ pos, version, visible }`, where `version` is `store.generation`. Only stale slots are updated; updates are `textContent`, `<mark>`/text nodes created with `createElement`/`createTextNode`, a `lvl-<LEVEL>` class on the level span (the final UI colors levels by severity), and `transform: translateY(pos * 20px)`. Out-of-range slots get `display: none`.
 - `#log-spacer` height is written before any `scrollTop` write, so the browser cannot clamp the scroll to stale content.
 - Frame loop: one `requestAnimationFrame`; flush pending stream logs once, then render and update stats. `scrollTop` is read once at the top of the render, then all writes happen.
 - Auto-scroll: when `pinned`, write `scrollTop = contentHeight - clientHeight` directly (never smooth) and call `markProgrammatic`.
@@ -235,7 +241,7 @@ Plain queries are case-insensitive substrings. Regex queries use `gi`, skip zero
 Run `node test.mjs` (Node with ESM support; developed on Node v26). Sample output from the final run - the timing numbers vary per run:
 
 ```
-      50k load: 50.7ms
+      50k load: 49.3ms
 PASS boot: 50k initial load stays under 250ms
 PASS poolRange: <= 60 rows and every visible row covered
 PASS scrollTopForMatch: uses the 4th match VIEW position, row stays visible
@@ -243,16 +249,18 @@ PASS incremental append equals full rebuild (1,500 logs, filter + query)
 PASS incremental append with a REGEX query equals full rebuild
 PASS retention: memory is bounded, newest logs kept, derived state rebuilt
 PASS row cache: retention bumps the generation so cached rows refresh
+PASS retention config: invalid limits fall back, minimum is 1, boundary exact
+PASS match selection survives retention by absolute raw index
 PASS nextMatch wraps forward and backward
 PASS scroll intent: programmatic ignored, user intent unpins, bottom re-pins
 PASS highlightSegments: zero-length regex and HTML text are safe
-      50k search: best 0.8ms, median 1.1ms, p95 5.5ms, cpu/search 2.1ms
+      50k search: best 0.8ms, median 1.1ms, p95 2.4ms, cpu/search 1.0ms
 PASS 50k full search completes in under 20ms
-      50k regex search: 3.5ms
+      50k regex search: 3.4ms
 PASS regex search over 50k stays under 100ms
 PASS stream adapter: emits {ts, level, msg} and stop() clears the timer
 
-13/13 tests passed
+15/15 tests passed
 ```
 
 What each asserts:
@@ -264,12 +272,14 @@ What each asserts:
 5. **incremental equality (regex)** - the same, with query `(timeout|failed) #\d+` and regex on.
 6. **retention** - with `retainLimit: 100` and 1,000 logs: `total` 1000, `retained` 100, `dropped` 900, `rawIndexAt(0)` 900 (absolute), `entryAt` matches the retained log, view/matches equal a from-scratch computation, and further appends keep the bound.
 7. **row cache invalidation** - a slot's cached `(pos, generation)` must be invalidated by eviction: after a trim, the generation changes and the log at the cached position is a different one; appends without eviction and level/query changes are also covered.
-8. **nextMatch** - wraps forward (4->0) and backward (0->4), `-1` means no selection (forward->first, backward->last), empty list -> `-1`.
-9. **scroll intent** - starts pinned; a scroll 1px from the programmatic top does not unpin; a far scroll unpins; within 4px of the bottom re-pins; `onUserIntent` unpins immediately.
-10. **highlightSegments** - `a*` terminates, segments rejoin to the original text with no empty segments; `^` and `(?=a)` terminate; `<script>` yields plain text segments; plain search is case-insensitive; invalid regex returns `{ error }`.
-11. **50k search speed** - 30 wall-clock samples reported as best/median/p95, asserting best < 20ms and average **CPU** time per search < 20ms (CPU time is immune to scheduler noise; wall-clock medians on a shared machine are reported, not asserted).
-12. **regex search** - 50k regex search < 100ms (measured 2.4-21ms), 500 matches.
-13. **stream adapter** - emits `{ts, level, msg}`, `stop()` clears the timer and is idempotent, no emission after stop, and an injected generator's payload passes through untouched.
+8. **retention config** - `NaN`, `Infinity` and `-Infinity` fall back to `DEFAULT_RETAIN_LIMIT` (never silently disabling retention); `0` clamps to 1; `retainLimit: 1` keeps one log; a batch larger than the limit keeps the newest; exactly at the boundary nothing is evicted and the next append evicts one.
+9. **match selection across eviction** - a selection is preserved by absolute raw index (reconciled to its new VIEW position) and resets to `-1` when the selected record itself is evicted.
+10. **nextMatch** - wraps forward (4->0) and backward (0->4), `-1` means no selection (forward->first, backward->last), empty list -> `-1`.
+11. **scroll intent** - starts pinned; a scroll 1px from the programmatic top does not unpin; a far scroll unpins; within 4px of the bottom re-pins; `onUserIntent` unpins immediately; `pin()` re-attaches and ignores the marker.
+12. **highlightSegments** - `a*` terminates, segments rejoin to the original text with no empty segments; `^` and `(?=a)` terminate; `<script>` yields plain text segments; plain search is case-insensitive; invalid regex returns `{ error }`.
+13. **50k search speed** - 30 wall-clock samples reported as best/median/p95, asserting best < 20ms and average **CPU** time per search < 20ms (CPU time is immune to scheduler noise; wall-clock medians on a shared machine are reported, not asserted).
+14. **regex search** - 50k regex search < 100ms (measured 2.4-21ms), 500 matches.
+15. **stream adapter** - emits `{ts, level, msg}`, `stop()` clears the timer and is idempotent, no emission after stop, and an injected generator's payload passes through untouched.
 
 ## 10. Recent fixes (regression classes to re-check)
 
@@ -284,7 +294,9 @@ Some were caught by reasoning before shipping; two by failing checks during the 
 | 5 | `a*` regex could loop forever while highlighting | Global regex with zero-length matches never advances `lastIndex` | Advance `lastIndex = match.index + 1` on zero-length matches | Reasoning during Phase 1, locked in by test 9 |
 | 6 | Perf test flaked: 56.36ms, 78.49ms, and a best-of-3 run at 82.48ms | Wall-clock samples on a shared machine get descheduled; measured CPU time was ≈0-16ms (Windows clock resolution), so the search was not actually slow | Lowercase mirror so plain search allocates nothing; report best/median/p95; assert on best wall time and average CPU time; threshold stays 20ms | Failing test in this audit |
 | 7 | Memory grew without bound while the DOM stayed at 60 rows | Store kept every log plus a lowercased copy; the paused buffer grew without limit | `retainLimit` (default 250k) evicts the oldest logs with absolute indices and a one-time rebuild; pause buffer shares the bound; stats split `Total` (received) from `Retained` | Review finding in this audit |
-| 8 | Cached rows kept showing stale logs after retention evicted entries | The slot cache key was `(pos, contentVersion)`, with the version owned by `app.js`; `trim()` removed old logs without bumping it, so unchanged positions skipped updates and the pinned viewport froze on old rows | The store owns a `generation` counter bumped by `trim()`, `setLevels()` and `setQuery()`; the row cache keys on it, and `currentMatch` is clamped after a retention rebuild | Review finding in this audit |
+| 8 | Cached rows kept showing stale logs after retention evicted entries | The slot cache key was `(pos, contentVersion)`, with the version owned by `app.js`; `trim()` removed old logs without bumping it, so unchanged positions skipped updates and the pinned viewport froze on old rows | The store owns a `generation` counter bumped by `trim()`, `setLevels()` and `setQuery()`; the row cache keys on it, and `currentMatch` is re-anchored by absolute raw index and reset to `-1` when the selected record was evicted | Review finding in this audit |
+| 9 | Jump to Latest stayed visible at the bottom after jumping to the last match | The last match clamps `scrollTop` to max, `markProgrammatic` recorded that same offset, and the button's own `onScroll` evaluation was swallowed by the 2px ignore rule | `pin()` re-attaches to the tail and clears the marker; the button hides unconditionally | Browser regression in this audit |
+| 10 | `retainLimit: Infinity`/`NaN` silently disabled retention | The old `Number.isFinite` check mapped non-finite values to `Infinity` | `normalizeRetainLimit` falls back to `DEFAULT_RETAIN_LIMIT`, floors finite values, minimum 1 | Review finding in this audit |
 
 Look-alike areas worth probing: slot reuse after the filtered view shrinks then grows; `matches` vs `view` consistency after `setLevels` followed by appends; pinned state when user intent and a programmatic write happen in one frame; search while paused (buffered logs are not in the store yet, so counts exclude them until resume); regex anchors/unicode; overlapping matches (non-overlapping by design); very long messages (CSS ellipsis only); scrollbar `pointerdown` detection with overlay scrollbars (offsetWidth == clientWidth -> detection never fires; wheel/keyboard still unpin); fractional `scrollTop` at non-100% zoom; retention boundary (`logs.length === limit`, batch larger than the limit, `retainLimit: 1`).
 
@@ -304,18 +316,22 @@ Look-alike areas worth probing: slot reuse after the filtered view shrinks then 
 12. **Perf methodology:** best/median/p95 wall clock plus an asserted CPU-time average (section 9).
 13. **Pause buffers up to `retainLimit` logs**, dropping the oldest beyond that - bounded by policy.
 14. **No storage means no storage guards.** The zero-console-noise rule is met with the `data:` favicon and no `localStorage`/`JSON.parse` anywhere.
-15. **Test 12 covers the adapter extras** beyond the seven required assertions.
+15. **Test 15 covers the adapter extras** beyond the seven required assertions.
 16. **Screenshot scope:** the browser panel is 543 CSS px wide, so shots show the 520px responsive scroller. The 1060px layout was verified numerically in-browser only.
+17. **The desktop-layout screenshot is zoomed and grid-forced**, as disclosed in section 4.
+18. **The final UI round adds level colors, `pin()`, the `?debug` hook and hides the `Retained` card:** `lvl-<LEVEL>` classes are written per dirty row (beyond the earlier textContent/transform rule) because the final design colors severities; `pin()` is an extra scroll-intent method; `?retain=N` and `?debug=1` are test hooks; the three required stat cards stay while the store keeps `retained` in its API.
 
 ## 12. Audit checklist
 
 **Verified in this session (2026-12-20)** - results, not claims:
 
-- [x] `node test.mjs` -> 12/12 PASS, exit 0 (section 9).
+- [x] `node test.mjs` -> 15/15 PASS, exit 0 (section 9).
 - [x] Real browser, every control state (initial load, scroll top/middle/bottom, each level off, all levels off/on, plain search, Next, Prev, valid regex, invalid regex, clear, pause, resume): `document.querySelectorAll('.log-row').length` was 60 at every step, `#stat-nodes` equals it, `retained <= total`, `filtered <= retained`, pause froze Total, resume flushed, regex error text shown, **0 console messages**.
 - [x] 1060px scroller height forced in the page: 53 visible rows needed, 53 covered, 60 nodes, at scrollFraction 0 / 0.5 / 1.
 - [x] Retention live (`?retain=100`): Total 50,035 -> 50,160 while Retained stayed 100; heap 9.8 -> 9.9 MB over 5s streaming and 5s paused (short window only); search over retained logs `1 / 23`; 60 rows; 0 console messages.
 - [x] Stale-row regression after eviction (`?retain=100`): the bottom row at position 99 showed 4 distinct, advancing timestamps over 4s while Retained stayed 100 and Total grew; 60 rows; 0 console messages.
+- [x] Final retention regression (`?retain=100&debug=1`): 60 rows max across every step; every match counter valid; an evicted selection reset (`1 / 11` -> `0 / 17` after raw 51343 was dropped); a surviving selection re-anchored (`4 / 16`, same absolute raw index); visible row text matched `store.entryAt()` with 0 mismatches (twice); Jump to Latest hid the button at the bottom.
+- [x] New three-card UI states captured and checked in the real browser (Live Tail badge, stat cards, grouped toolbar, Log Output panel, colored levels); 0 console messages.
 - [x] Frame cadence while streaming, 3s: 179 frames, median 16.7ms, p95 16.8ms, 4 frames > 32ms, max 49.9ms, 0 > 50ms.
 
 **Open for the auditor to check:**
@@ -341,7 +357,7 @@ A virtualized log terminal for an endless log stream, keeping **at most 60 `.log
 
 **Live demo:** <https://codewithvaradcodes.github.io/logstream-50k-lite/>
 
-Screenshots (Chromium, 748×558, captured at the browser panel's width where the responsive 520px scroller applies):
+Screenshots (Chromium, 748×558; the browser panel is 543 CSS px wide, so the responsive 520px scroller applies):
 
 | Streaming | Search with highlights |
 |---|---|
@@ -350,6 +366,10 @@ Screenshots (Chromium, 748×558, captured at the browser panel's width where the
 | Invalid regex | Paused + unpinned |
 |---|---|
 | ![Inline invalid-regex error](screenshots/ui-regex-error.png) | ![Stream paused with Jump to Latest visible](screenshots/ui-paused-unpinned.png) |
+
+Desktop layout reference - captured at 0.5 page zoom with the stats grid forced to three columns, because the browser panel is narrower than the layout's 900px breakpoint:
+
+![Three-card desktop layout with Live Tail badge, toolbar and Log Output panel](screenshots/ui-desktop.png)
 
 Vanilla HTML/CSS/JS (ES2020+). No frameworks, no libraries, no CDN, no build step: a static folder deployable as-is to GitHub Pages, Vercel or any static host.
 
@@ -443,7 +463,7 @@ Level checkboxes (INFO/WARN/ERROR/DEBUG) · search with live `current / total` c
 
 ## Tests
 
-`node test.mjs` runs 13 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, row-cache invalidation when retention evicts, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
+`node test.mjs` runs 15 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, row-cache invalidation when retention evicts, retention-limit validation (`NaN`/`Infinity`/boundary), match re-anchoring across eviction, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
 
 ## Notes
 

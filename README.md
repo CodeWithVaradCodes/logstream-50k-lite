@@ -4,7 +4,7 @@ A virtualized log terminal for an endless log stream, keeping **at most 60 `.log
 
 **Live demo:** <https://codewithvaradcodes.github.io/logstream-50k-lite/>
 
-Screenshots (Chromium, 748×558, captured at the browser panel's width where the responsive 520px scroller applies):
+Screenshots (Chromium, 748×558; the browser panel is 543 CSS px wide, so the responsive 520px scroller applies):
 
 | Streaming | Search with highlights |
 |---|---|
@@ -13,6 +13,10 @@ Screenshots (Chromium, 748×558, captured at the browser panel's width where the
 | Invalid regex | Paused + unpinned |
 |---|---|
 | ![Inline invalid-regex error](screenshots/ui-regex-error.png) | ![Stream paused with Jump to Latest visible](screenshots/ui-paused-unpinned.png) |
+
+Desktop layout reference - captured at 0.5 page zoom with the stats grid forced to three columns, because the browser panel is narrower than the layout's 900px breakpoint:
+
+![Three-card desktop layout with Live Tail badge, toolbar and Log Output panel](screenshots/ui-desktop.png)
 
 Vanilla HTML/CSS/JS (ES2020+). No frameworks, no libraries, no CDN, no build step: a static folder deployable as-is to GitHub Pages, Vercel or any static host.
 
@@ -106,7 +110,7 @@ Level checkboxes (INFO/WARN/ERROR/DEBUG) · search with live `current / total` c
 
 ## Tests
 
-`node test.mjs` runs 13 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, row-cache invalidation when retention evicts, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
+`node test.mjs` runs 15 tests. The seven required assertions: 60-row cap and full visible coverage at vh 300/800/1060; view-position scroll math for the 4th match; incremental vs. rebuild equality; wrap-around in both directions; scroll-intent pin/unpin/re-pin; safe highlighting for zero-length regex and HTML text; a 50k search under 20ms (reported as best/median/p95 plus CPU time per search, since wall-clock samples on a shared machine get descheduled). Plus: boot timing for the 50k initial load, regex-query incremental equality, retention invariants, row-cache invalidation when retention evicts, retention-limit validation (`NaN`/`Infinity`/boundary), match re-anchoring across eviction, 50k regex-search timing, and the stream adapter's payload shape, `stop()` and generator pass-through.
 
 ## Notes
 

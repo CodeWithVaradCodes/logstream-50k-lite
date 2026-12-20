@@ -10,6 +10,15 @@ export const DEFAULT_RETAIN_LIMIT = 250000; // max logs kept in memory (~a few h
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
+// Invalid explicit limits (NaN, Infinity, null) fall back to the default rather
+// than silently disabling retention; valid numbers keep a minimum of one log.
+function normalizeRetainLimit(value) {
+  if (value == null) return DEFAULT_RETAIN_LIMIT;
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return DEFAULT_RETAIN_LIMIT;
+  return Math.max(1, Math.floor(numeric));
+}
+
 // Compile a search query once. Plain queries are case-insensitive substrings;
 // regex queries never throw here - an invalid pattern yields { error }.
 export function compileQuery(query, regex = false) {
@@ -44,7 +53,7 @@ export function compileQuery(query, regex = false) {
 // only setLevels/setQuery/trim rebuild. Retention drops the oldest logs once
 // the limit is exceeded, so memory stays bounded while `total` keeps counting.
 export function createStore({ retainLimit = DEFAULT_RETAIN_LIMIT } = {}) {
-  const limit = Number.isFinite(retainLimit) ? Math.max(1, Math.floor(retainLimit)) : Infinity;
+  const limit = normalizeRetainLimit(retainLimit);
   const logs = [];
   const lowerMsgs = []; // pre-lowered messages: plain-text search without per-search allocations
   let dropped = 0; // logs evicted from the front by the retention limit
@@ -180,6 +189,16 @@ export function createStore({ retainLimit = DEFAULT_RETAIN_LIMIT } = {}) {
   };
 }
 
+// Map a previously selected record (by absolute raw index) back to its new
+// VIEW position after retention rebuilt the match list; -1 when it is gone.
+export function reconcileMatch(store, selectedRaw) {
+  if (selectedRaw === undefined || selectedRaw === null) return -1;
+  for (let pos = 0; pos < store.matchCount; pos += 1) {
+    if (store.rawIndexAt(store.matches[pos]) === selectedRaw) return pos;
+  }
+  return -1;
+}
+
 // Fixed 60-row pool window for a given scrollTop. `total` is the number of rows
 // in the scroller (viewLength), not raw logs.
 export function poolRange(scrollTop, total) {
@@ -222,6 +241,11 @@ export function createScrollIntent() {
     onUserIntent() {
       pinned = false;
       programmaticTop = null; // from here on, scroll events are user-driven
+      return { pinned };
+    },
+    pin() {
+      pinned = true;
+      programmaticTop = null;
       return { pinned };
     },
     onScroll({ scrollTop, scrollHeight, clientHeight } = {}) {
