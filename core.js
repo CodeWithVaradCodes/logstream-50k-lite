@@ -13,16 +13,17 @@ const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 // regex queries never throw here - an invalid pattern yields { error }.
 export function compileQuery(query, regex = false) {
   const text = query == null ? '' : String(query);
-  if (text === '') return { empty: true, test: () => false, error: null };
+  if (text === '') return { empty: true, test: () => false, error: null, needle: null };
   if (regex) {
     try {
       const re = new RegExp(text, 'i');
-      return { empty: false, test: (value) => re.test(String(value)), error: null };
+      return { empty: false, test: (value) => re.test(String(value)), error: null, needle: null };
     } catch (err) {
       return {
         empty: false,
         test: () => false,
         error: err instanceof Error ? err.message : String(err),
+        needle: null,
       };
     }
   }
@@ -31,6 +32,7 @@ export function compileQuery(query, regex = false) {
     empty: false,
     test: (value) => String(value).toLowerCase().includes(needle),
     error: null,
+    needle,
   };
 }
 
@@ -40,6 +42,7 @@ export function compileQuery(query, regex = false) {
 // Appends update both structures incrementally; only setLevels/setQuery rebuild.
 export function createStore() {
   const logs = [];
+  const lowerMsgs = []; // pre-lowered messages: plain-text search without per-search allocations
   let levels = new Set(LEVELS);
   let view = null;
   let matches = [];
@@ -50,6 +53,19 @@ export function createStore() {
   function rebuildMatches() {
     matches = [];
     if (query.empty) return;
+    if (query.needle !== null) {
+      const needle = query.needle;
+      if (view === null) {
+        for (let raw = 0; raw < logs.length; raw += 1) {
+          if (lowerMsgs[raw].includes(needle)) matches.push(raw);
+        }
+      } else {
+        for (let pos = 0; pos < view.length; pos += 1) {
+          if (lowerMsgs[view[pos]].includes(needle)) matches.push(pos);
+        }
+      }
+      return;
+    }
     if (view === null) {
       for (let raw = 0; raw < logs.length; raw += 1) {
         if (query.test(logs[raw].msg)) matches.push(raw);
@@ -72,6 +88,7 @@ export function createStore() {
       };
       const raw = logs.length;
       logs.push(log);
+      lowerMsgs.push(log.msg.toLowerCase());
 
       let pos = -1;
       if (view === null) {

@@ -4,7 +4,15 @@ A virtualized log terminal that streams logs forever while keeping **at most 60 
 
 **Live demo:** <https://codewithvaradcodes.github.io/logstream-50k-lite/>
 
-![LogStream 50K (Lite) streaming logs with an active search](screenshot.png)
+Screenshots (Chromium, 748×558, captured at the browser panel's width where the responsive 520px scroller applies):
+
+| Streaming | Search with highlights |
+|---|---|
+| ![Streaming logs with the live stats bar](screenshots/ui-stream.png) | ![Keyword search with highlighted matches and match count](screenshots/ui-search.png) |
+
+| Invalid regex | Paused + unpinned |
+|---|---|
+| ![Inline invalid-regex error](screenshots/ui-regex-error.png) | ![Stream paused with Jump to Latest visible](screenshots/ui-paused-unpinned.png) |
 
 Vanilla HTML/CSS/JS (ES2020+). No frameworks, no libraries, no CDN, no build step: a static folder deployable as-is to GitHub Pages, Vercel or any static host.
 
